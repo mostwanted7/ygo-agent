@@ -411,8 +411,13 @@ class Describer:
                     f'{d["min"]}-{d["max"]}). Already picked: {already}. Reply with the indices of the card(s) you want '
                     f"from THIS list, in order.{stop}")
         if kind == "select_sum":
-            rule = "exactly" if d.get("exact") else "at least"
-            return (f'The game asks: "{self.hint(d)}". Choose cards whose values add up to {rule} {d["sum"]} '
+            if d.get("exact"):
+                rule = f"exactly {d['sum']}"
+            else:
+                # The core's rule for "or more" sums (Ritual Tributes): no surplus card.
+                rule = (f"at least {d['sum']}, with no surplus card: the engine rejects a selection that would still "
+                        f"reach {d['sum']} without its lowest-valued card")
+            return (f'The game asks: "{self.hint(d)}". Choose cards whose values add up to {rule} '
                     f"(between {d['min']} and {d['max']} cards). Reply with the list of option indices.")
         if kind == "go_first":
             return "You won the coin toss/RPS: go first? Reply [1] to go first or [0] to go second."

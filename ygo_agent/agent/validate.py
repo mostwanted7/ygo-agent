@@ -36,7 +36,16 @@ def validate(d, choice):
         s2 = sum(opts[k]["v2"] or opts[k]["v1"] for k in choice)
         target = d["sum"]
         ok = (target in (s1, s2)) if d.get("exact") else (s1 >= target or s2 >= target)
-        return None if ok else f"those add up to {s1}, but you need {'exactly' if d.get('exact') else 'at least'} {target}"
+        if not ok:
+            return f"those add up to {s1}, but you need {'exactly' if d.get('exact') else 'at least'} {target}"
+        if not d.get("exact") and choice:
+            # The core's "or more" rule (playerop.cpp, arena/native_decide.sum_ok): the selection minus its
+            # lowest-valued card must fall short of the target, so no card is surplus (v1 is a card's lower value).
+            lowest = min(opts[k]["v1"] for k in choice)
+            if s1 - lowest >= target:
+                return (f"those add up to {s1}, and they would still reach {target} without the lowest-valued card "
+                        f"({lowest}): the engine rejects surplus cards, so pick cards that are each needed")
+        return None
     if kind in ("announce_attrib", "announce_race"):
         return None if len(choice) == d.get("count", 1) else f"choose exactly {d.get('count', 1)}"
     return None
