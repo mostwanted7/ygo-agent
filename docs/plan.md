@@ -606,6 +606,8 @@ the same loop for anyone who cloned the repo.
 Version `0.1.0b1` (PEP 440) in pyproject and `ygo_agent.__version__` (`ygo-agent --version`), CHANGELOG.md, tag
 `v0.1.0-beta.1`, a GitHub pre-release "ygo-agent 0.1.0 beta 1". 1.0 comes after the user has used it for a while and
 trained a couple of decks with the new flow.
+Betas 2-4 followed the same way (beta 4, 2026-11-30, added untrained EDOPro decks). Beta 4 is the last beta: the
+next release is 1.0.
 
 ### Notes from Stage 10 (done 2026-10-22)
 - Built by two agents in parallel worktrees (trainer side; web side), merged and wired by the orchestrator.

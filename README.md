@@ -6,7 +6,7 @@
 Play against it, watch AI decks face each other, or get advice while you play. A local browser app shows the board,
 each decision, and the model's explanation and plan.
 
-**[v0.1.0-beta.3](https://github.com/mostwanted7/ygo-agent/releases/tag/v0.1.0-beta.3) · Linux · Open source (AGPL-3.0-or-later).**
+**[v0.1.0-beta.4](https://github.com/mostwanted7/ygo-agent/releases/tag/v0.1.0-beta.4) · Linux · Open source (AGPL-3.0-or-later).**
 See the [changelog](CHANGELOG.md) for changes.
 
 ![The web panel: a live duel with the agent's decisions, explanations and plan](docs/img/demo.gif)
@@ -46,7 +46,8 @@ edopro_dir = "/path/to/ProjectIgnis"
 Select your deck and ready up. Enter the address directly rather than relying on LAN discovery.
 
 Seven deck profiles are included: **Saffira, Blackwing, Geargia, Chain Beat, Domain Monarchs, Galaxy-Eyes and Rose
-Garden**. Use **Decks → New deck** to prepare your own `.ydk` deck.
+Garden**. Use **Decks → New deck** to prepare your own `.ydk` deck. Any other deck in EDOPro's deck folder can be
+played untrained: pick it under **Untrained** in a deck list, and the agent works the deck out from its card texts.
 
 **Current supported focus: pre-Pendulum play (MR2-era mechanics).** The browser board has no complete Pendulum-zone layout;
 Pendulum and Link formats are outside the supported UI scope. The engine currently defaults to **Master Rule 3**,

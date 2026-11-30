@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.0 beta 4 (2026-11-30)
+
+The last beta: the next release is 1.0.
+
+**Play**
+- Play any deck in EDOPro's deck folder without training it first. Every deck list in the web app (Duel the agent,
+  both seats of AI vs AI, Watch it teach, Get coached) has an **Untrained: your EDOPro decks** group: the `.ydk`
+  files no trained deck plays (the same file or the same card list). The agent plays them with no playbook; its
+  prompt tells it to work out the deck's starters, extenders, search targets, bosses and interruptions from the
+  decklist and card texts. Notes from those games are saved, but `learn` needs a trained deck.
+- The state the agent reads at each decision lists the cards still in its Main Deck: the decklist minus the copies
+  it can see in hand, on the field (Xyz materials included), in the GY, banished, or under the opponent's control.
+  This applies to every deck and mode.
+
 ## 0.1.0 beta 3 (2026-11-30)
 
 **Replays**
