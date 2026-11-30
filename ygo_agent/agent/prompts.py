@@ -162,6 +162,15 @@ def intro(mode="play", rules="MR3", opponent=None):
                         situation=situation(mode, opponent), rules_line=rules_line, reader=MODES[mode]["reader"])
 
 
+# In place of the playbook, for a deck nobody has trained (a .ydk played as it is).
+UNTRAINED = ("This deck has no playbook: nobody has trained it yet, so you work it out yourself from the decklist and "
+             "card texts above. Before your first move, identify how it wins: its starters (cards that begin a combo "
+             "on their own), its extenders, what each searcher can fetch, its boss monsters and the Extra Deck "
+             "monsters it makes, and which cards are hand traps or interruptions to keep for the opponent's turn. "
+             "Plan each turn from that, and reread a card's text (costs, once-per-turn clauses, summoning locks) "
+             "before you activate it.")
+
+
 def system_prompt(profile, mode="play", rules="MR3", card_texts="full", opponent=None, level=None):
     """card_texts: "full", "compact" or "none" (no card-text section; the decklist carries the type lines).
     `opponent`: see opponent_text(). `level`: coach mode's student, "beginner" or "intermediate"."""
@@ -180,5 +189,8 @@ def system_prompt(profile, mode="play", rules="MR3", card_texts="full", opponent
     else:
         parts.append(f"\n\n# {deck}: {profile.name}\n{profile.decklist()}\n\n## Card texts\n"
                      f"{profile.card_texts(card_texts)}")
-    parts.append(f"\n\n# Playbook (coaching notes — your default guide)\n{profile.playbook}\n")
+    if getattr(profile, "has_playbook", True):
+        parts.append(f"\n\n# Playbook (coaching notes — your default guide)\n{profile.playbook}\n")
+    else:
+        parts.append(f"\n\n# Playbook\n{UNTRAINED}\n")
     return "".join(parts)

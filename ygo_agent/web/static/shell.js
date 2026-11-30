@@ -134,11 +134,18 @@
   }
   const playable = () => (S.decks || []).filter((d) => !d.training_only);
 
+  // Trained decks, then the decks in EDOPro's deck folder that no trained deck plays: the AI plays those untrained
+  // (no playbook, it works the deck out from the card texts). Their value is "edopro:NAME" (web/jobs.py).
   function deckOptions(selected, { blank } = {}) {
     const rows = playable();
-    const sel = selected || (S.info && S.info.default_deck);
-    return (blank ? `<option value="">${esc(blank)}</option>` : "") + rows.map((d) =>
-      `<option value="${esc(d.key)}" ${d.key.toLowerCase() === String(sel || "").toLowerCase() && !blank ? "selected" : ""} ${d.ydk_ok ? "" : "disabled"}>${esc(d.name)}${d.name.toLowerCase() !== d.key.toLowerCase() ? ` (${esc(d.key)})` : ""}${d.ydk_ok ? "" : " (no .ydk)"}</option>`).join("");
+    const sel = String(selected || (S.info && S.info.default_deck) || "").toLowerCase();
+    const none = blank ? `<option value="">${esc(blank)}</option>` : "";
+    const trained = rows.map((d) =>
+      `<option value="${esc(d.key)}" ${d.key.toLowerCase() === sel && !blank ? "selected" : ""} ${d.ydk_ok ? "" : "disabled"}>${esc(d.name)}${d.name.toLowerCase() !== d.key.toLowerCase() ? ` (${esc(d.key)})` : ""}${d.ydk_ok ? "" : " (no .ydk)"}</option>`).join("");
+    const untrained = ((S.info && S.info.edopro_decks) || []).filter((d) => !d.trained);
+    if (!untrained.length) return none + trained;
+    return none + `<optgroup label="Trained">${trained}</optgroup><optgroup label="Untrained: your EDOPro decks">` + untrained.map((d) =>
+      `<option value="edopro:${esc(d.name)}" title="${esc(d.path)}" ${"edopro:" + d.name.toLowerCase() === sel && !blank ? "selected" : ""}>${esc(d.name)}</option>`).join("") + `</optgroup>`;
   }
   function backendOptions(selected, { llmOnly } = {}) {
     const sel = selected || S.info.default_backend;

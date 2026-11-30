@@ -6,7 +6,7 @@ from what they actually played. live.py drives it from the arena (asynchronously
 """
 
 from ..agent import prompts
-from ..agent.brain import DuelBrain, chat_source
+from ..agent.brain import DuelBrain, chat_source, deck_left
 from ..agent.rules import Context
 
 # Prompts the coach never weighs in on: zone placement, card/chain ordering, counters (the human's client handles
@@ -101,7 +101,7 @@ class CoachBrain(DuelBrain):
         parts.append(f"LOOKING BACK: the human answered decision #{d['id']} before your advice was ready; they chose "
                      f"{self.picked(options_text, human or [])}. What would you have recommended there? Reply as "
                      "usual, with a one-sentence why (it goes into the review after the game).")
-        parts.append("STATE AT THAT DECISION\n" + self.describer.state(d["state"]))
+        parts.append("STATE AT THAT DECISION\n" + self.describer.state(d["state"], deck_left(self.profile, d["state"])))
         parts.append(f"DECISION #{d['id']}: {question}" + (f"\n{opts}" if opts else ""))
         return "\n\n".join(parts)
 

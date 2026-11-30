@@ -40,6 +40,7 @@ JOB_ID = re.compile(r"^[\w.-]{1,80}$")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()][A-Za-z0-9]")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 LEVELS = ("beginner", "intermediate")
+UNTRAINED = "edopro:"  # a deck parameter naming a .ydk in EDOPro's deck folder: played untrained, without a playbook
 STOP_STEPS = ((signal.SIGINT, 20.0), (signal.SIGTERM, 5.0), (signal.SIGKILL, 5.0))
 KEEP_JOBS = 200       # job files kept in the jobs folder (older ones are deleted)
 CHUNK = 256 * 1024    # output bytes per request
@@ -89,13 +90,32 @@ class Builder:
 
     # ---- values ----
 
-    def deck(self, value, what="deck"):
+    def deck(self, value, what="deck", untrained=True):
+        """A trained deck's name → its key; `edopro:NAME` (when `untrained`) → the path of NAME.ydk in EDOPro's deck
+        folder, played without a playbook."""
+        if untrained and isinstance(value, str) and value.startswith(UNTRAINED):
+            return self.edopro_ydk(value[len(UNTRAINED):], what)
         if not isinstance(value, str) or not DECK_NAME.match(value.strip()):
             raise JobError(f"{what}: give a deck's name (letters, digits, - and _)")
         try:
             return decks.find(value.strip(), self.cfg).key
         except decks.DeckError as e:
             raise JobError(f"{what}: {e}") from None
+
+    def edopro_ydk(self, name, what):
+        """The .ydk in EDOPro's deck folder called `name` (matched against the folder's listing, never joined into a
+        path, so a name can't leave the folder)."""
+        folder = os.path.join(paths.resolve(self.cfg.get("edopro_dir", "~/Games/ProjectIgnis")), "deck")
+        try:
+            files = sorted(f for f in os.listdir(folder) if f.lower().endswith(".ydk"))
+        except OSError:
+            raise JobError(f"{what}: EDOPro's deck folder {folder} can't be read") from None
+        want = name.strip().lower()
+        found = next((f for f in files if f[:-4] == name.strip()), None) or next(
+            (f for f in files if f[:-4].lower() == want), None)
+        if not found:
+            raise JobError(f"{what}: no deck {name.strip()!r} in {folder}")
+        return os.path.join(folder, found)
 
     def backend(self, value, what="backend", default=None):
         name = value if value not in (None, "") else default if default is not None else self.cfg["agent"]["backend"]
@@ -191,7 +211,7 @@ class Builder:
             room["host"] = host or self.cfg["room"].get("host", "127.0.0.1")
             argv = ["play", "--join", f"--deck={deck}", f"--backend={backend}"] + (
                 [f"--host={host}"] if host else []) + self.room_flags(port, password)
-            title = f"Duel {deck} ({backend}) in your EDOPro room"
+            title = f"Duel {deck_title(deck)} ({backend}) in your EDOPro room"
         else:
             best_of = self.number(p, "best_of", 1, 5, 1)
             if best_of not in (1, 3, 5):
@@ -202,8 +222,9 @@ class Builder:
             argv = ["play", f"--deck={deck}", f"--backend={backend}", f"--best-of={best_of}"] + (
                 [f"--games={games}"] if games else []) + (
                 [f"--time-limit={limit}"] if limit is not None else []) + self.room_flags(port, password)
-            title = f"Duel {deck} ({backend})" + (f", best of {best_of}" if best_of > 1 else "")
-        return Plan("play", argv + ["--no-web"] + self.common("config", "edopro_dir", "games_dir"), title, room, deck)
+            title = f"Duel {deck_title(deck)} ({backend})" + (f", best of {best_of}" if best_of > 1 else "")
+        return Plan("play", argv + ["--no-web"] + self.common("config", "edopro_dir", "games_dir"), title, room,
+                    deck_key(deck))
 
     def build_selfplay(self, p):
         a, b = self.seat(p.get("a"), "seat A"), self.seat(p.get("b"), "seat B")
@@ -236,7 +257,7 @@ class Builder:
         argv = ["teach", f"--deck={deck}", f"--backend={backend}", f"--opponent={opponent}", f"--games={games}"]
         argv += ([f"--pace={pace:g}"] if pace else []) + self.room_flags(port, password)
         return Plan("teach", argv + ["--no-web"] + self.common("config", "edopro_dir", "games_dir"),
-                    f"{deck} ({backend}) teaches against {seat_title(opponent)}", room, deck)
+                    f"{deck_title(deck)} ({backend}) teaches against {seat_title(opponent)}", room, deck_key(deck))
 
     def build_coach(self, p):
         deck = self.deck(p["deck"]) if p.get("deck") else None
@@ -257,7 +278,8 @@ class Builder:
         argv += ([f"--games={games}"] if games else []) + ([f"--time-limit={limit}"] if limit is not None else [])
         argv += self.room_flags(port, password)
         return Plan("coach", argv + ["--no-web"] + self.common("config", "edopro_dir", "games_dir"),
-                    f"Coaching {deck or 'your deck'} ({backend}) against {seat_title(opponent)}", room, deck)
+                    f"Coaching {deck_title(deck) if deck else 'your deck'} ({backend}) against {seat_title(opponent)}",
+                    room, deck_key(deck))
 
     def new_deck_name(self, value):
         if not isinstance(value, str) or not DECK_NAME.match(value.strip()):
@@ -298,7 +320,7 @@ class Builder:
         return Plan("train", argv + self.common("config", "edopro_dir"), f"Train {name}", deck=name, deck_lock=True)
 
     def build_learn(self, p):
-        deck = self.deck(p.get("deck"))
+        deck = self.deck(p.get("deck"), untrained=False)
         argv = ["learn", f"--deck={deck}"]
         if p.get("backend"):
             argv.append(f"--backend={self.backend(p['backend'])}")
@@ -312,10 +334,27 @@ class Builder:
         return Plan("doctor", ["doctor", "--json"] + self.common("config", "edopro_dir"), "Check the setup")
 
 
+def deck_title(deck):
+    """A deck as a job title shows it: a trained deck's key, or an untrained .ydk's name and "(untrained)"."""
+    if deck and deck.lower().endswith(".ydk"):
+        return os.path.basename(deck)[:-4] + " (untrained)"
+    return deck
+
+
+def deck_key(deck):
+    """Plan.deck: the trained deck a job plays (its page lists the job), None for an untrained .ydk."""
+    return None if not deck or deck.lower().endswith(".ydk") else deck
+
+
 def seat_title(spec):
-    """"geargia:heuristic" → "geargia (heuristic)", "windbot:Blue-Eyes" → "WindBot Blue-Eyes"."""
-    head, _, tail = spec.partition(":")
-    return f"WindBot {tail}" if head == "windbot" else f"{head} ({tail})"
+    """"geargia:heuristic" → "geargia (heuristic)", "windbot:Blue-Eyes" → "WindBot Blue-Eyes", an untrained
+    "/…/deck/My Deck.ydk:opus" → "My Deck (untrained, opus)"."""
+    if spec.startswith("windbot:"):
+        return "WindBot " + spec[len("windbot:"):]
+    head, _, tail = spec.rpartition(":")
+    if head.lower().endswith(".ydk"):
+        return f"{os.path.basename(head)[:-4]} (untrained, {tail})"
+    return f"{head} ({tail})"
 
 
 def training_dir(name, cfg):

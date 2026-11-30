@@ -91,6 +91,11 @@ class Profile:
         return self._read(self.playbook_path, "(no playbook yet)") if self.playbook_path else "(no playbook yet)"
 
     @property
+    def has_playbook(self):
+        """False for a deck nobody has trained (a loose .ydk without a playbook file): the prompt says so instead."""
+        return bool(self.playbook_path) and os.path.exists(self.playbook_path)
+
+    @property
     def general_playbook(self):
         """Deck-agnostic strategy shared by every deck (playbooks/general.md)."""
         return self._read(os.path.join(paths.PLAYBOOKS, "general.md"), "")

@@ -122,7 +122,7 @@ class App:
             "default_deck": self.cfg.get("deck"), "rules": self.cfg["duel"]["rules"],
             "windbots": bots, "windbot_problems": problems,
             "join_available": os.path.isfile(paths.WINDBOT_EXE),
-            "edopro_dir": edopro, "edopro_decks": edopro_decks(edopro),
+            "edopro_dir": edopro, "edopro_decks": edopro_decks(edopro, self.cfg),
             "decks_dirs": {"repo": decks.repo_dir(), "user": decks.user_dir(self.cfg)},
             "games_dir": self.library.games_dir, "jobs_dir": self.runner.dir,
             "config": {"default": DEFAULT_PATH, "local": local, "local_exists": os.path.isfile(local)},
@@ -410,13 +410,37 @@ def train_status(folder):
     return {"status": state.get("status"), "updated": state.get("updated"), "cost": round(cost, 2)}
 
 
-def edopro_decks(edopro_dir):
+def edopro_decks(edopro_dir, cfg=None):
+    """EDOPro's deck folder: [{"name", "path", "trained"}], `trained` the key of the deck folder that plays that file
+    (config.local.toml's [decks.<key>] ydk) or the same card list (a trained deck keeps its own copy), else None:
+    the app offers the others as untrained decks."""
     folder = os.path.join(edopro_dir, "deck")
     try:
         names = sorted(f for f in os.listdir(folder) if f.lower().endswith(".ydk"))
     except OSError:
         return []
-    return [{"name": f[:-4], "path": os.path.join(folder, f)} for f in names]
+    by_path, by_list = {}, {}
+    if cfg is not None:
+        for row in decks.listing(cfg):
+            if row.get("ydk_ok"):
+                by_path.setdefault(os.path.realpath(row["ydk"]), row["key"])
+                by_list.setdefault(card_list(row["ydk"]), row["key"])
+    out = []
+    for f in names:
+        path = os.path.join(folder, f)
+        trained = by_path.get(os.path.realpath(path)) or by_list.get(card_list(path))
+        out.append({"name": f[:-4], "path": path, "trained": trained})
+    return out
+
+
+def card_list(ydk):
+    """A .ydk's Main and Extra Deck as a comparable value (order doesn't matter), None if it can't be read."""
+    from ..agent.profile import parse_ydk
+    try:
+        main, extra, _ = parse_ydk(ydk)
+    except (OSError, ValueError):
+        return None
+    return (tuple(sorted(main)), tuple(sorted(extra))) if main else None
 
 
 def legal_windbots(cfg, db):

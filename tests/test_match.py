@@ -69,9 +69,11 @@ def test_decks_come_from_folders_paths_or_edopro(db, cfg, tmp_path):
     shutil.copyfile(src, loose)
     p = load_profile(str(loose), db, cfg)
     assert p.adhoc and p.key == "my-deck" and p.name == "My Deck" and p.playbook == "(no playbook yet)"
+    assert not p.has_playbook and prompts.UNTRAINED in p.system_prompt() and "no playbook yet" not in p.system_prompt()
     (tmp_path / "My Deck.md").write_text("Open with the good cards.")
     p = load_profile(str(loose), db, cfg)
     assert p.playbook == "Open with the good cards." and "Open with the good cards." in p.system_prompt()
+    assert p.has_playbook and prompts.UNTRAINED not in p.system_prompt()
     edopro = tmp_path / "edopro"
     (edopro / "deck").mkdir(parents=True)
     shutil.copyfile(src, edopro / "deck" / "Geargia.ydk")

@@ -26,7 +26,10 @@ Pages (hash routes; the Games page is the panel below):
   (two seats, each an AI deck on a backend or a WindBot deck AI legal under the rules; games, pace, and "also watch
   in EDOPro", which waits for you as a spectator). *Watch it teach* (deck, backend, opponent, pace). *Get coached*
   (your deck, recognised from what you submit unless you pick one; the coach's backend; the advice level; the
-  opponent). Then what is running, the recent games and the decks.
+  opponent). Then what is running, the recent games and the decks. Every deck picker lists the trained decks, then
+  *Untrained: your EDOPro decks*: each `.ydk` in EDOPro's deck folder that no trained deck plays (by path or by an
+  identical card list). The AI plays one of those as it is, with no playbook: the prompt tells it to work the deck
+  out from the decklist and card texts.
 - **Decks** (`#/decks`) and a deck (`#/decks/NAME`): the playbook rendered, with Edit/Save (the previous text is
   kept as `<deck>/train/history/playbook-<time>.md`; a save is refused while a training or learn job works on the
   deck, or when the file changed since the page loaded); your tips (`tips.md`) with an "Add a tip" box; the pending
@@ -70,12 +73,15 @@ shell, and every value goes in as `--flag=value`:
 | `learn` | `deck`, `backend`?, `budget_usd`? | `learn --deck=D [--backend=B] [--budget-usd=X]` |
 | `doctor` | none | `doctor --json` |
 
-A seat is `{"kind": "agent", "deck", "backend"}` (→ `deck:backend`; `heuristic` and `random` are backends) or
+A `deck` (a parameter or a seat's) is a trained deck's name, or `edopro:NAME` for NAME.ydk in EDOPro's deck folder,
+played untrained (→ its path: `--deck=/…/deck/NAME.ydk`); `learn` takes trained decks only. A seat is
+`{"kind": "agent", "deck", "backend"}` (→ `deck:backend`; `heuristic` and `random` are backends) or
 `{"kind": "windbot", "name"}` (→ `windbot:NAME`). The app's own `--config`, `--edopro-dir` and `--games-dir` are
 passed on to the commands that take them (play, selfplay, teach, coach, learn; train and doctor take the first two),
 so the games a job plays land where the app looks.
 
-- **Checks.** Decks resolve through `decks.find` (a name, any case; a new deck's name is 1-40 letters, digits, `-`
+- **Checks.** Decks resolve through `decks.find` (a name, any case; `edopro:NAME` only matches a file listed in
+  EDOPro's deck folder, never a path built from the name; a new deck's name is 1-40 letters, digits, `-`
   and `_`, and mustn't clash with a deck in the other decks folder); backends must be `[backends.NAME]` profiles;
   WindBot deck AIs must be on the legal list (bots.json allows the rules and the deck has no Link monsters, the
   trainer's check); numbers are range-checked (best of 1/3/5, games, pace, ports 1024-65535, budgets); a `.ydk`
@@ -126,7 +132,7 @@ the relay).
 
 | endpoint | |
 |---|---|
-| `GET /api/app` | `{"app": true, "version", "backends": [{name, type, model, effort, label, ok, problem}], "default_backend", "default_deck", "rules", "windbots": [{name, deck, difficulty}], "windbot_problems", "join_available", "edopro_dir", "edopro_decks": [{name, path}], "decks_dirs", "games_dir", "jobs_dir", "config": {default, local, local_exists}, "room", "trainer", "coach"}` |
+| `GET /api/app` | `{"app": true, "version", "backends": [{name, type, model, effort, label, ok, problem}], "default_backend", "default_deck", "rules", "windbots": [{name, deck, difficulty}], "windbot_problems", "join_available", "edopro_dir", "edopro_decks": [{name, path, trained}], "decks_dirs", "games_dir", "jobs_dir", "config": {default, local, local_exists}, "room", "trainer", "coach"}` |
 | `GET /api/decks` | `{"decks": [...]}`: `decks.listing` rows plus `tips`, `pending_notes` (the owner's notes not learned yet), `other_notes`, `games`, `train` (`{status, updated, cost}` from `train/state.json`, or `interview`), `last_game`; a deck a training run has started but not set up yet has `training_only` |
 | `GET /api/decks/NAME` | the row plus `playbook`, `playbook_sha`, `tips_entries`, `pending` (`Note.to_dict()` + `recorded`: the game's folder name), `other_pending`, `tips_changed`, `report` (`{path, markdown}`), `interview`, `games_list`, `learn_log`, `jobs`, `busy` |
 | `POST /api/decks/NAME/playbook` | `{"text", "base"?}` (`base`: the `playbook_sha` it was loaded with) → `{ok, sha, bytes, history}`; 409 when the file changed or a job is working on the deck |

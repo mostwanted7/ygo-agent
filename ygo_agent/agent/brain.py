@@ -24,6 +24,27 @@ def card_key(c):
     return (c.get("id"), c.get("c"), c.get("l"), c.get("s"))
 
 
+def deck_left(profile, state):
+    """The Main Deck's card ids, minus every copy of ours visible outside the Deck: hand, field (with Xyz
+    materials), GY, banished, face-up in the Extra Deck, and our cards the opponent controls. Cards we can't see
+    (face-down banished) stay in, so it can hold more cards than the Deck does."""
+    left = collections.Counter(profile.main)
+    me, opp = state["me"], state.get("opp") or {}
+    seen = []
+    for zone in ("hand", "mz", "sz", "gy", "ban", "extra"):
+        for c in me.get(zone) or ():
+            if c and c.get("own") != 1:
+                seen.append(c.get("id"))
+            if c:
+                seen.extend(c.get("ov") or ())
+    for zone in ("mz", "sz"):
+        seen.extend(c.get("id") for c in opp.get(zone) or () if c and c.get("own") == 0)
+    for cid in seen:
+        if left.get(cid, 0) > 0:
+            left[cid] -= 1
+    return list(left.elements())
+
+
 def event_ids(ev):
     """The card codes an event names (their texts go into the next prompt if the session hasn't seen them)."""
     ids = set()
@@ -270,7 +291,7 @@ class DuelBrain:
             playbook = self.profile.playbook if self.card_texts == "compact" else None
             parts.append("Card texts (not shown to you yet this turn):\n"
                          + "\n".join("- " + self.profile.card_text(i, self.card_texts, playbook) for i in new))
-        parts.append("CURRENT STATE\n" + self.describer.state(d["state"]))
+        parts.append("CURRENT STATE\n" + self.describer.state(d["state"], deck_left(self.profile, d["state"])))
         opts = "\n".join(f"[{i}] {t}" for i, t in enumerate(options_text))
         parts.append(f"DECISION #{d['id']}: {question}" + (f"\n{opts}" if opts else ""))
         return "\n\n".join(parts)

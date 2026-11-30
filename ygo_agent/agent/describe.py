@@ -1,5 +1,7 @@
 """Turns the bot's raw JSON (state, options, events) into readable text for the model and for the logs."""
 
+import collections
+
 from .carddb import ATTRIBUTES, RACES
 
 LOC = {0x1: "Deck", 0x2: "hand", 0x4: "Monster Zone", 0x8: "Spell/Trap Zone", 0x10: "GY", 0x20: "banished",
@@ -148,7 +150,20 @@ class Describer:
             text += (", " if text else "") + f"{unknown} {hidden_label or 'unknown'}"
         return f"({len(cards)}) {text}"
 
-    def state(self, s):
+    def _deck_left(self, me, left):
+        """The line listing what is still in our Main Deck (brain.deck_left), when the caller knows the decklist."""
+        if not left or not me.get("deck"):
+            return []
+        counts = collections.Counter(left)
+        text = ", ".join(f'{n}x "{self.db.name(i)}"' if n > 1 else f'"{self.db.name(i)}"' for i, n in counts.items())
+        extra = len(left) - me["deck"]
+        note = (f" ({extra} of these {'is' if extra == 1 else 'are'} not in the Deck but somewhere you can't see, "
+                "e.g. banished face-down)") if extra > 0 else ""
+        return [f"STILL IN YOUR DECK (your decklist minus the cards you can see elsewhere): {text}{note}"]
+
+    def state(self, s, deck_left=None):
+        """The state as text. `deck_left`: our Main Deck card ids still in the Deck (brain.deck_left), for a line
+        listing them."""
         me, opp = s["me"], s["opp"]
         turn_owner = "YOUR" if s["turn_player"] == 0 else "OPPONENT'S"
         lines = [
@@ -161,6 +176,7 @@ class Describer:
             f"YOUR GY {self._pile(me['gy'])}",
             f"YOUR BANISHED {self._pile(me['ban'], 'face-down')}",
             f"YOUR DECK: {me['deck']} cards | YOUR EXTRA DECK {self._pile(me['extra'])}",
+            *self._deck_left(me, deck_left),
             "",
             f"OPPONENT HAND: {len(opp['hand'])} card(s)"
             + (f" (known: {', '.join(repr(self.db.name(c['id'])) for c in opp['hand'] if c and c.get('id'))})"

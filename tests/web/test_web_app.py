@@ -3,6 +3,7 @@ jobs), the relay (token, loopback only, messages injected as they were rendered,
 its folder), the child side of the relay, and a play/selfplay/teach/coach panel staying the plain panel."""
 
 import json
+import shutil
 import os
 import signal
 import sys
@@ -12,6 +13,7 @@ import urllib.request
 
 import pytest
 
+from ygo_agent import paths
 from ygo_agent.web import relay, server as web
 from ygo_agent.web.bus import BUS, Bus
 from ygo_agent.web.pics import PicStore
@@ -66,11 +68,25 @@ def test_app_info_and_the_page(app, cfg):
     assert [w["name"] for w in info["windbots"]] == ["Blue-Eyes"]
     assert {"opus", "heuristic", "random"} <= {b["name"] for b in info["backends"]}
     assert info["games_dir"] and info["decks_dirs"]["user"].endswith("user-decks")
+    assert all({"name", "path", "trained"} <= set(d) for d in info["edopro_decks"])
+
     with urllib.request.urlopen(app.url, timeout=5) as r:
         page = r.read().decode()
     assert 'data-mode="app"' in page and "/static/shell.js" in page
     with urllib.request.urlopen(app.url + "static/shell.js", timeout=5) as r:
         assert r.status == 200
+
+
+def test_edopro_decks_say_which_are_trained(cfg, user_deck, tmp_path):
+    from ygo_agent.web.app import edopro_decks
+    folder = tmp_path / "edopro" / "deck"
+    folder.mkdir(parents=True)
+    for name, card in (("Mine", 1), ("Other", 2)):
+        (folder / f"{name}.ydk").write_text(f"#main\n{card}\n")
+    shutil.copyfile(os.path.join(paths.DECKS, "geargia", "deck.ydk"), folder / "Gears.ydk")  # geargia's own list
+    cfg.setdefault("decks", {})["mydeck"] = {"ydk": str(folder / "Mine.ydk")}  # mydeck plays EDOPro's Mine.ydk
+    rows = edopro_decks(str(tmp_path / "edopro"), cfg)
+    assert [(r["name"], r["trained"]) for r in rows] == [("Gears", "geargia"), ("Mine", "mydeck"), ("Other", None)]
 
 
 def test_decks_notes_playbook_tips_and_interview(app, user_deck, cfg):

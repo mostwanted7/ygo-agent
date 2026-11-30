@@ -53,6 +53,8 @@ def test_fixture_plays_through(path, db, cfg, scripted):
     assert system.startswith("You are an expert Yu-Gi-Oh! duelist") and "Master Rule 3" in system
     assert "Master Rule 5" not in system and "You are Claude" not in system
     assert "# General strategy" in system and "Quick-Play Spell" in system
+    prompts = [p for session in scripted["sessions"] for p in session.prompts]
+    assert any("STILL IN YOUR DECK" in p for p in prompts if "CURRENT STATE" in p)
 
 
 def test_room_flags_set_the_rules(db, cfg, scripted):
@@ -156,3 +158,27 @@ def test_summon_lines_in_the_history(db, cfg, scripted):
         md = f.read()
     assert md.count("Special Summons") == 1 and md.index("is Special Summoning") < md.index("**Decision #1**") < \
         md.index("succeeded")
+
+
+def test_deck_left_is_the_decklist_minus_what_can_be_seen(db, cfg):
+    """The STILL IN YOUR DECK line: the Main Deck minus our visible cards (hand, field and its materials, GY,
+    banished, ours the opponent controls); a card the opponent owns doesn't count, an unseen one stays in."""
+    from ygo_agent.agent.brain import deck_left
+    from ygo_agent.agent.describe import Describer
+    from ygo_agent.agent.profile import Profile
+    profile = Profile("saffira", db, cfg)
+    a, b = profile.main[0], next(i for i in profile.main if i != profile.main[0])
+    count = profile.main.count(a)
+    empty = {"hand": [], "mz": [None] * 7, "sz": [None] * 8, "gy": [], "ban": [], "extra": []}
+    me = {**empty, "hand": [{"id": a}], "gy": [{"id": b, "own": 1}], "deck": len(profile.main) - 4, "lp": 8000}
+    me["mz"] = [{"id": 0, "ov": [b]}] + [None] * 6
+    opp = {**empty, "sz": [{"id": a, "own": 0}] + [None] * 7, "deck": 40, "lp": 8000}
+    left = deck_left(profile, {"me": me, "opp": opp})
+    # a: one in hand, one we own on their field; b: one as material (the GY copy is the opponent's)
+    assert len(left) == len(profile.main) - 3 and left.count(a) == count - min(count, 2)
+    assert left.count(b) == profile.main.count(b) - 1
+    state = {"me": me, "opp": opp, "turn": 2, "turn_player": 0, "phase": 4}
+    assert "STILL IN YOUR DECK" not in Describer(db).state(state)  # only when the caller knows the decklist
+    text = Describer(db).state(state, left)
+    line = next(l for l in text.splitlines() if l.startswith("STILL IN YOUR DECK"))
+    assert (db.name(b) in line) == (b in left) and "1 of these is not in the Deck" in line  # the deck holds one fewer

@@ -260,3 +260,23 @@ def test_go_needs_a_waiting_job(runner):
                          {"type": "event", "game_id": "g1"}], None, has_waiting=True)
     assert job.waiting is None and job.games == [{"game_id": "g1", "seat": 0, "dir": "/x/g1", "name": "g1",
                                                   "ended": True}]
+
+
+def test_untrained_edopro_decks(builder, tmp_path):
+    """`edopro:NAME` plays NAME.ydk from EDOPro's deck folder untrained: the path goes to the command, the job isn't
+    any trained deck's, and learning (which writes a playbook) still takes trained decks only."""
+    folder = tmp_path / "edopro" / "deck"
+    folder.mkdir(parents=True)
+    (folder / "My Deck.ydk").write_text("#main\n")
+    builder.cfg["edopro_dir"] = str(tmp_path / "edopro")
+    path = str(folder / "My Deck.ydk")
+    plan = builder.build("play", {"deck": "edopro:my deck", "backend": "sonnet"})
+    assert plan.argv[:3] == ["play", f"--deck={path}", "--backend=sonnet"]
+    assert plan.title == "Duel My Deck (untrained) (sonnet)" and plan.deck is None
+    seat = {"kind": "agent", "deck": "edopro:My Deck", "backend": "heuristic"}
+    plan = builder.build("selfplay", {"a": seat, "b": {"kind": "windbot", "name": "Blue-Eyes"}})
+    assert plan.argv[1] == f"--a={path}:heuristic" and "My Deck (untrained, heuristic)" in plan.title
+    assert builder.build("teach", {"deck": "edopro:My Deck"}).argv[1] == f"--deck={path}"
+    rejects(builder, "play", "no deck 'nope'", deck="edopro:nope")
+    rejects(builder, "play", "no deck", deck="edopro:../deck/My Deck")
+    rejects(builder, "learn", "give a deck's name", deck="edopro:My Deck")
