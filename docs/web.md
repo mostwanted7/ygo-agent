@@ -181,6 +181,15 @@ Using it:
   the board, the reasoning and the log show the game as of that decision. Keys: `←`/`→` decision, `Shift+←/→`
   turn, `Home`/`End`, `Space` play/pause, `L` back to live, `G` games, `N` the note box, `Esc` close. Keys typed in
   the note box (or any field) never move the timeline.
+- **The other player's moves.** A player who makes no decisions on the panel (a human in `play`, a WindBot deck AI,
+  the AI opponent of a coach game) gets stops of their own, live and recorded, so stepping never jumps over their
+  turn: one when their turn starts and one per move (a Summon, a card Set from the hand, an activation, an attack;
+  the events' `act`, below). Each is a small tick in their colour on the timeline, a line in the reasoning list
+  ("T3 · MOSTWANTED Flip Summons "Silver Gadget"", their turn's separator for its start; click either to go there),
+  and the board right after that move (god view from the snapshots), with the card ringed. The label reads
+  "MOSTWANTED · Summon · k/n · turn 3", the paused bar "Viewing MOSTWANTED Flip Summons … (turn 3), not live", the
+  chip `PAUSED AT T3`. A note typed there follows the last decision before it, tagged with the move's turn. In
+  self-play both players decide, so there are no such stops.
 - **Live or paused.** In a game still being played the board follows the newest decision and the events since. It
   leaves the live view only on an explicit move: a scrub, the arrow keys, `Home`, or a click on an *older*
   decision card (clicking the newest one, scrolling the reasoning list or a paused auto-scroll never do). While it
@@ -193,13 +202,22 @@ Using it:
 - **Feedback box**: saves the note to the game's `feedback.md` in the same format as a `!note` from the chat,
   `- (turn T, right after decision #N) text`. During a live game it goes through the seat's DuelBrain (same counter,
   and `game.md` gets a "Web panel feedback" line); if you scrolled back, it is tagged with the decision on screen. For
-  a recorded game it is appended to that folder's `feedback.md`.
+  a recorded game it is appended to that folder's `feedback.md` (in a self-play duel, the folder of the seat whose
+  decision is on screen, tagged with that seat's decision number).
 - **God view** reveals both hands and face-down monsters and Spell/Trap cards in every locally hosted mode,
   including AI vs AI, play, teach and coach. Viewer-only snapshots are saved for replay; AI and coach prompts
   still receive their normal private views. Older logs and games joined on an external host can only reveal
   identities they actually recorded.
 - **Self-play** (two seats in one game): **Board** chooses the player at the bottom; **Show reasoning** independently filters the decision feed to either player or both. Each player keeps their color when the board flips. Labels use deck names, adding numbers only for identical names (for example, Blackwing 1 and Blackwing 2); model details remain below the board names and on decisions.
-- **Games** (`G`, or the title): live games on the bus and every log under `games/`.
+  A recorded self-play duel is one game too, like the live one: each AI seat logged its own folder, and the two are
+  paired by `meta.json`'s `match` (the same `run`, `match` and `game`, seats `A` and `B`; a folder whose other seat
+  didn't log next to it, and older logs, open on their own).
+- **Games** (`G`, or the title): live games on the bus and every log under `games/`, a self-play duel once (both
+  decks, the winner marked, both backends), under seat A's folder.
+- **URL.** The address keeps what is on screen, so a link (or a reload) opens it again: `game=rec:<folder>` or a
+  live game id, `seat` (the board's bottom, when not 0), `d` (a decision; `ds`: its seat, when not the board's) or
+  `stop` (the n-th move of a player without decisions). `rec:<seat B's folder>` (an old link, a deck page, a note)
+  opens the whole duel with seat B at the bottom and `d` read as seat B's decision.
 
 Card pictures come from `~/Games/ProjectIgnis/pics`. A missing one is downloaded from the URL EDOPro uses
 (`config/user_configs.json`, then `config/configs.json`; `"default"` means
@@ -235,16 +253,22 @@ a job of the app:  Bus ──(relay sink: batched POSTs)──▶ app /api/relay
   `app.py` answers the app's endpoints.
 - **Recorded games** (`recorded.py`): rebuilds the same messages from a game folder: `game.jsonl` (events,
   decisions, and replies in logs since Stage 0), `game.md` (choice, source, reasoning and plan of every decision,
-  for old logs too), `prompts.jsonl` (the backend's own reply, time and tokens) and `feedback.md`.
+  for old logs too), `prompts.jsonl` (the backend's own reply, time and tokens) and `feedback.md`. A self-play duel's
+  two folders (`Library.pair`: `meta.json` `match` with the same `run`, `match` and `game`, one folder per seat)
+  become one game `rec:<seat A's folder>`: each folder's messages with its live seat number (A is 0, B is 1: their
+  lobby positions, as `native_seat.link` numbers them), merged in time order (`ts`; each seat's own order kept). Both
+  seats logged a spectator snapshot at every prompt; a snapshot that repeats the other seat's last one (the same
+  board, with none of its own seat's events in between) is left out, so the board is the same as with both. The
+  demo (`--demo` on either folder) plays both seats the same way.
 
 | endpoint | |
 |---|---|
 | `GET /stream?game=ID` | SSE. First `{"type": "games", "games": [...]}`, then the game's backlog (after `Last-Event-ID`, which browsers send when they reconnect), `{"type": "caught_up"}`, then live messages. Summary messages of other games (`game_start`, `meta`, `game_end`) come too, without an SSE id. `/stream` without a game sends only those. |
-| `GET /api/games` | `{"live": [summary...], "recorded": [summary...]}` |
-| `GET /api/recorded/NAME` | `{"name", "summary", "messages": [...]}`: a recorded game as bus messages (game id `rec:NAME`) |
+| `GET /api/games` | `{"live": [summary...], "recorded": [summary...]}`. A recorded summary: `{name, game_id, deck, deck_name, opponent, result, mode, backend, started, first, decisions, turns, notes, size, mtime, latest}`; a self-play duel's adds, like a live game's summary, `title` ("Blackwing vs Galaxy") and `seats` (`[{seat, name (its folder), deck, deck_name, mode, opponent, first, result, label, decisions, notes}]`), plus `folders` (`[A, B]`) and `winner` (a deck name or null); its `name` and `game_id` are seat A's, the other fields seat A's side, and `decisions`/`notes` both seats' |
+| `GET /api/recorded/NAME` | `{"name", "game_id", "seat", "summary", "messages": [...]}`: a recorded game as bus messages. NAME is any folder; for a self-play seat's folder the messages are the whole duel, `game_id` is `rec:<seat A's folder>` and `seat` the folder's seat in it (0 otherwise) |
 | `GET /card/CODE.jpg` | the picture (JPEG/PNG), or the placeholder SVG |
 | `GET /cardinfo/CODE` | `{"id", "name", "type_line", "text", "type", "atk", "def", "level", "scale"?, "attribute", "race", "alias", "extra"}` |
-| `POST /api/feedback` | `{"game_id", "seat", "text", "decision"?, "turn"?}` → `{"ok", "live", "n", "context", "file"?}` |
+| `POST /api/feedback` | `{"game_id", "seat", "text", "decision"?, "turn"?}` → `{"ok", "live", "n", "context", "file"?}`. For `rec:<folder>` of a self-play duel, the note goes to `seat`'s folder |
 
 ## Message schema
 
@@ -257,7 +281,7 @@ the bus sets it). Publishers send through `Channel(game_id, seat).send(type, **f
 |---|---|---|
 | `game_start` | `deck`, `deck_name`, `dir` (log folder), `name`; `demo` / `recorded` (bool, optional) | a seat's GameLog is created |
 | `meta` | any of `deck`, `deck_name`, `mode` (`play`, `selfplay`, `teach`, `coach`; `copilot` in old logs), `backend` (`{label, name, type, model…}`), `rules`, `opponent`, `first`, `started`, `result`, `ended`, `stats`, `dir`, `name` | `GameLog.write_meta` (same keys as `meta.json`) |
-| `event` | `ev`: the raw bridge event; `text` *(rendered)*: the `describe.py` line or null; `desc_text` *(rendered, chaining)*; `cards` *(rendered)* | every event |
+| `event` | `ev`: the raw bridge event; `text` *(rendered)*: the `describe.py` line or null; `desc_text` *(rendered, chaining)*; `cards` *(rendered)*; `act` *(rendered)*: the move it is, if any, `{kind, player, text}`: `kind` `turn` (`new_turn`), `summon` (`summoning`; its `summoned` half has none), `set` (a `move` from the hand to a Monster or Spell/Trap Zone, face-down), `activate` (`chaining`), `attack`; `player` relative to the seat (0 it, 1 its opponent); `text` the move without its subject (`Flip Summons "Silver Gadget"`, `Sets a Spell/Trap`, `attacks directly with "X"`) | every event |
 | `decision` | `decision`: the raw decide message (with `state`); `question`, `options` *(rendered)*: the prompt's question and option lines; `hint_text` *(rendered, selections)*; `cards` *(rendered)*: `{code: {n, t, atk, def, lv}}` | every decision except `game_over` |
 | `reply` | `id`, `choice` (every pick, also for `select_unselect`, where the bot is sent one per prompt), `sent` (what went to the bot), `source` (`backend`, `rule:<name>`, `auto`, `fallback`, `human` (a coached human's move), `game_over`; `pilot` in old copilot logs), `why`, `plan`, `label` (backend label), `seconds` (for `human`: their thinking time), `note` (warning), `usage` (`seconds`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cost_usd`, `error`; for `human`, the coach's usage is on its `advice`), `say`, `suggested` (old copilot logs), `trivial` and `advised` (coach games) | the reply record, merged with the logged decision and the backend's usage |
 | `advice` | `id` (the decision), `choice` (null: no advice), `why`, `plan`, `source` (`backend`, `rule:<name>`, `auto`, `skipped`: the human answered before the coach got to it, `failed`), `label`, `seconds` (backend time), `after` (seconds from the decision to the advice), `late` (bool: the human had already answered), `hindsight` (bool: a look back at an answered decision), `kind`, `usage` | coach mode: a recommendation for the human's seat, before or after their move |
@@ -298,8 +322,8 @@ ffmpeg -framerate 4 -start_number 2 -i frames/f%03d.png -vf "fps=8,scale=960:-1:
 ```
 
 `shoot.mjs` drives headless Firefox over WebDriver BiDi with Node 22's built-in WebSocket, so nothing needs
-installing. Page parameters: `game=rec:<dir>` or a live game id, `d=<decision id>`, `theme=dark|light`, `tab=log`,
-`seat=1`. The app's pages are hash routes after them (`http://127.0.0.1:7931/#/decks/geargia`); `web-app-home.png`
+installing. Page parameters: `game=rec:<dir>` or a live game id, `d=<decision id>` (`ds=<its seat>`, or
+`stop=<n>`: see **URL** above), `theme=dark|light`, `tab=log`, `seat=1`. The app's pages are hash routes after them (`http://127.0.0.1:7931/#/decks/geargia`); `web-app-home.png`
 and `web-app-deck.png` are the app's Home and a deck page at 1440×900.
 
 ## Tests
@@ -325,10 +349,17 @@ answered with a code, a multi-step `select_unselect`), and a heuristic-vs-random
 that the board reaches the final turn and LP with no render error; the first also checks that clicking the newest
 card keeps the board live and that an older one pauses it visibly.
 
+`tests/web/test_web_merged.py`: recorded self-play duels (pairing by `match`, one Games entry, either folder opening
+the merged game with its seat, both seats in time order with each folder's own messages, a snapshot both seats logged
+kept once, notes in the right seat's folder, the demo of both seats) and the `act` of events (which events are moves,
+the human opponent's moves in the fixture game); in a browser, stepping through that opponent's turn (its stops, the
+board after each Set, the URL of a stop) and a duel opened from seat B's folder.
+
 ## Known gaps
 
-- Between decisions the board follows the events (moves, summons, position changes, Set cards flipped by their
-  activation, LP, chain); it is resynced from the full state at every decision. A card moved by an event shows its
+- Between decisions the board follows the events (moves, summons, Flip Summons, position changes, Set cards flipped
+  by their activation, LP, chain); it is resynced from the full state at every decision (with god view, at every
+  spectator snapshot). A card moved by an event shows its
   printed ATK/DEF until then, and a negation (the `NEG` badge, e.g. from Fiendish Chain) shows from the next
   decision's state.
 - The opponent's Xyz materials and counters appear only when the seat reports them (`ov`, and `ctr` from native

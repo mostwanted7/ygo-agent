@@ -78,6 +78,8 @@ class GameView {
     this.seats = new Map();    // seat -> {deck_name, label, opponent, result, ...}
     this.decs = [];            // decision records in message order
     this.byKey = new Map();
+    this.stops = [];           // moves of the player without decisions (one-seat games): {stop, n, seat, i, ev, act, turn, tp}
+    this.turnOf = new Map();   // seat -> {turn, tp}: the newest new_turn that seat logged (tp relative to it)
     this.cursor = null;        // index into timeline(), or null = follow the newest
     this.caughtUp = mode === "recorded";
   }
@@ -194,7 +196,13 @@ function relocate(st, card) {
 function applyEvent(st, ev, m) {
   switch (ev.e) {
     case "start": if (ev.lp) { st.me.lp = ev.lp[0]; st.opp.lp = ev.lp[1]; } break;
-    case "new_turn": st.turn = ev.turn; st.turn_player = ev.player; break;
+    case "new_turn": st.turn = ev.turn; st.turn_player = ev.player; st.phase = 0x1; break;  // its Draw Phase
+    case "summoning": case "summoned": {  // a Flip Summon turns the Set monster face-up where it is (no move)
+      const t = ev.to || {};
+      const c = t.l === L.MZONE ? sideOf(st, t.c).mz[t.s] : null;
+      if (c) { if (t.p) c.p = t.p; if (ev.id) c.id = ev.id; }
+      break;
+    }
     case "new_phase": st.phase = ev.phase; break;
     case "draw": {
       const s = sideOf(st, ev.player);
@@ -336,8 +344,9 @@ function buildBoard() {
 }
 
 function names(g) {
-  const s = app.seat, mine = g.seat(s);
-  const other = g.multi ? g.seat(1 - s) : null;
+  // Looked up without creating a seat: a board seat that never published must not turn a one-seat game into two.
+  const s = app.seat, mine = g.seats.get(s) || { seat: s };
+  const other = g.multi ? g.seats.get(1 - s) || { seat: 1 - s } : null;
   const meName = mine.deck_name || mine.deck || "Agent";
   const oppName = other ? other.deck_name || other.deck || "Seat " + (1 - s) : mine.opponent || "Opponent";
   const coached = mine.mode === "coach" && !g.multi;
@@ -563,10 +572,11 @@ function renderBoard(animate) {
   }
   const labels = names(g);
   const marks = chainMarks(st);
-  const pending = pendingFor(g, upto);
+  const cur = g.cursor != null ? currentRec(g) : null;
   const optZones = new Set(), pickZones = new Set();
   const handPick = { me: new Set(), opp: new Set() };
-  markOptions(pending, st, optZones, pickZones, handPick);
+  if (cur && cur.stop) markStop(cur, pickZones);  // the card the other player just moved, not the last decision's picks
+  else markOptions(pendingFor(g, upto), st, optZones, pickZones, handPick);
   for (const side of ["opp", "me"]) {
     const s = side === "me" ? st.me : st.opp;
     for (let i = 0; i < 5; i++) {
@@ -631,6 +641,18 @@ function renderBanner(g, st, upto) {
   b.className = `banner ${end.result}`;
   b.innerHTML = `<b>${RESULT[end.result] || "Game over"}</b><span>${esc(end.reason_text || "")}</span>`;
   b.onclick = () => { b._dismissed = g.id + upto; b.classList.add("hidden"); };
+}
+
+// The zone of the card a move is about: what was Summoned or Set, the card activated, the attacker.
+function markStop(rec, pickZones) {
+  if (rec.seat !== app.seat) return;
+  const ev = rec.ev;
+  const c = ev.e === "chaining" ? ev.card : ev.e === "attack" ? ev.attacker : ev.e === "summoning" || ev.e === "move" ? ev.to : null;
+  if (!c) return;
+  const side = c.c === 0 ? "me" : "opp";
+  if (c.l === L.MZONE && c.s < 5) pickZones.add(`${side}:mz${c.s}`);
+  else if (c.l === L.SZONE && c.s < 5) pickZones.add(`${side}:sz${c.s}`);
+  else if ((c.l === L.SZONE && c.s === 5) || c.l === L.FZONE) pickZones.add(`${side}:field`);
 }
 
 // Which board cards a decision is about: its options while it's pending, its picks once answered.
@@ -832,6 +854,35 @@ function showsInStream(g, rec) {
   return visible(rec) && (app.streamSeats === "all" || rec.seat === app.streamSeats);
 }
 
+// ---------------------------------------------------------------- the other player's moves
+
+// A player with no decisions in the game (a human, a WindBot deck AI, a coached game's opponent) still gets stops on
+// the timeline: one per move the renderer marked with `act` (docs/web.md) and one per turn they start. Only one-seat
+// games have such a player: in self-play both seats publish their own decisions.
+const ACT_WORD = { turn: "Turn start", summon: "Summon", set: "Set", activate: "Activation", attack: "Attack" };
+const stopsShown = (g) => !g.multi && g.stops.length > 0;
+// Whether the stop's player is the one at the bottom of the board (its act.player is relative to the seat that logged it).
+const stopMine = (r) => (r.seat === app.seat) === (r.act.player === 0);
+function stopWho(g, r) { const n = names(g); return (stopMine(r) ? n.me : n.opp)[0]; }
+function stopLine(g, r) { return r.act.kind === "turn" ? `Turn ${r.turn} · ${stopWho(g, r)}` : `${stopWho(g, r)} ${r.act.text}`; }
+
+function addStop(g, rec, animate) {
+  if (g.multi) return;
+  const mine = stopMine(rec);
+  let e;
+  if (rec.act.kind === "turn") {  // the turn's separator in the stream, clickable like the other stops
+    app.lastSepTurn = rec.turn;
+    e = el("div", `turnsep stop ${mine ? "me" : "opp"}`, `<span class="pill">Turn ${rec.turn} · ${esc(stopWho(g, rec))}</span>`);
+  } else {
+    e = el("div", `mv ${mine ? "me" : "opp"}`, `<span class="t">T${rec.turn}</span><span class="tx"><b>${esc(stopWho(g, rec))}</b> ${nameSpans(rec.act.text)}</span>`);
+    if (animate) e.classList.add("new");
+  }
+  e.title = "Show the board right after this move";
+  e.dataset.i = rec.i;
+  rec.el = e;
+  $("#stream").append(e);
+}
+
 function addDecision(g, rec, animate) {
   if (!showsInStream(g, rec)) return;
   addTurnSep(g, rec);
@@ -936,7 +987,13 @@ function ingest(g, m, animate) {
   learnCards(m.cards);
   m._i = g.msgs.push(m) - 1;
   const seat = m.seat || 0;
+  const wasMulti = g.multi;
   const info = g.seat(seat);
+  if (g.multi && !wasMulti && g.stops.length) {  // a second seat after all: both decide, so no stops
+    for (const r of g.stops) if (r.el) { r.el.remove(); r.el = null; }
+    app.lastSepTurn = 0;  // a turn's separator may have been one of them
+    $("#ticks")._dirty = true;
+  }
   switch (m.type) {
     case "game_start": case "meta":
       for (const k of ["deck", "deck_name", "mode", "opponent", "first", "rules", "dir", "name", "result", "demo", "recorded"]) if (m[k] != null) info[k] = m[k];
@@ -963,10 +1020,20 @@ function ingest(g, m, animate) {
       if (m.type === "reply") addLog(g, m);
       break;
     }
-    case "event":
+    case "event": {
+      const ev = m.ev || {};
+      if (ev.e === "new_turn") g.turnOf.set(seat, { turn: ev.turn || 0, tp: ev.player });
       addLog(g, m);
+      if (m.act && m.act.player === 1) {  // the logging seat's opponent moved
+        const t = g.turnOf.get(seat) || { turn: 0, tp: 0 };
+        const rec = { stop: true, n: g.stops.length, seat, i: m._i, m, ev, act: m.act, turn: t.turn, tp: t.tp, el: null };
+        g.stops.push(rec);
+        m._stop = rec;
+        addStop(g, rec, animate);
+      }
       if (animate && seat === app.seat) effects(m);
       break;
+    }
     case "feedback_ack":
       addNote(g, m, animate);
       break;
@@ -1027,14 +1094,38 @@ function arrow(from, to) {
 
 // ---------------------------------------------------------------- timeline and cursor
 
+// The stops of the timeline, in message order: the decisions the reasoning filter shows, and the moves of a player
+// without decisions (stops: they have `stop: true`, no `d`).
 function timeline(g) {
-  return g.decs.filter((r) => visible(r) && (app.streamSeats === "all" || r.seat === app.streamSeats));
+  const decs = (g.decs || []).filter((r) => visible(r) && (app.streamSeats === "all" || r.seat === app.streamSeats));
+  if (!g.stops || !stopsShown(g)) return decs;
+  const out = [];
+  let a = 0, b = 0;
+  while (a < decs.length || b < g.stops.length) {
+    if (b >= g.stops.length || (a < decs.length && decs[a].i < g.stops[b].i)) out.push(decs[a++]);
+    else out.push(g.stops[b++]);
+  }
+  return out;
+}
+const recTurn = (r) => (r.stop ? r.turn : (r.d.state || {}).turn || 0);
+// Whether it is the bottom player's turn at that stop (turn players are relative to the seat that logged it).
+const recMyTurn = (r) => (r.seat === app.seat) === ((r.stop ? r.tp : (r.d.state || {}).turn_player) === 0);
+const recName = (r) => (r.stop ? `T${r.turn}` : `#${r.d.id}`);
+// The decision a note typed at this stop follows (a stop's: the last one its seat made before it).
+function decisionAt(g, r) {
+  if (!r || !r.stop) return r;
+  for (let k = g.decs.length - 1; k >= 0; k--) {
+    const d = g.decs[k];
+    if (d.i < r.i && d.seat === r.seat && visible(d)) return d;
+  }
+  return null;
 }
 function uptoIndex(g) {
   if (g.cursor == null) return g.msgs.length - 1;
   const t = timeline(g);
   const rec = t[Math.max(0, Math.min(g.cursor, t.length - 1))];
   if (!rec) return g.msgs.length - 1;
+  if (rec.stop) return rec.i;  // the board right after that move
   // Through its reply (and the advice around it), so the card shows what was chosen.
   let upto = rec.ri ?? rec.i;
   while (upto + 1 < g.msgs.length && ["advice", "human_choice", "feedback_ack"].includes(g.msgs[upto + 1].type) && g.msgs[upto + 1].id === rec.d.id) upto++;
@@ -1067,6 +1158,8 @@ function seek(k, opts = {}) {
   else g.cursor = Math.max(0, Math.min(k, t.length - 1));
   applyCursor(opts.animate);
   if (opts.scroll !== false) scrollToCurrent();
+  const cur = g.cursor != null ? currentRec(g) : null;
+  if (cur && cur.stop && cur.ev.e === "attack" && cur.seat === app.seat) effects(cur.m);  // the attack's arrow
   syncUrl();
 }
 
@@ -1077,6 +1170,7 @@ function applyCursor(animate) {
   const cur = g.cursor != null ? currentRec(g) : null;
   for (const n of $$("#stream > [data-i], #log > [data-i]")) n.classList.toggle("future", +n.dataset.i > upto);
   for (const r of g.decs) if (r.el) r.el.classList.toggle("current", r === cur);
+  for (const r of g.stops) if (r.el) r.el.classList.toggle("current", r === cur);
   const jump = Math.abs(upto - app.lastUpto);
   const anim = animate ?? (g.cursor == null ? g.caughtUp : upto > app.lastUpto && jump < 80);
   app.lastUpto = upto;
@@ -1110,14 +1204,17 @@ function renderTimeline() {
     ticks._n = n; ticks._gid = g && g.id; ticks._dirty = false;
     let html = "", thtml = "", lastTurn = 0;
     t.forEach((r, k) => {
-      const s = r.reply ? (r.reply.source || "backend") : "pending";
-      const cls = s.startsWith("rule") ? "rule" : s === "backend" ? "" : s === "human" && r.human && !r.human.matched ? "diverge" : s;
-      html += `<i class="tick ${cls}" style="left:${pos(k)}%" data-k="${k}"></i>`;
-      const st = r.d.state || {};
-      if (st.turn && st.turn !== lastTurn) {
-        lastTurn = st.turn;
-        const mine = (r.seat === app.seat) === (st.turn_player === 0);
-        thtml += `<div class="turnmark ${mine ? "me" : "opp"}" style="left:${pos(k)}%"><span>T${st.turn}</span></div>`;
+      if (r.stop) {  // the other player's move: a smaller tick in their colour
+        html += `<i class="tick mv ${stopMine(r) ? "me" : "opp"} ${r.act.kind === "turn" ? "turnstart" : ""}" style="left:${pos(k)}%" data-k="${k}"></i>`;
+      } else {
+        const s = r.reply ? (r.reply.source || "backend") : "pending";
+        const cls = s.startsWith("rule") ? "rule" : s === "backend" ? "" : s === "human" && r.human && !r.human.matched ? "diverge" : s;
+        html += `<i class="tick ${cls}" style="left:${pos(k)}%" data-k="${k}"></i>`;
+      }
+      const turn = recTurn(r);
+      if (turn && turn !== lastTurn) {
+        lastTurn = turn;
+        thtml += `<div class="turnmark ${recMyTurn(r) ? "me" : "opp"}" style="left:${pos(k)}%"><span>T${turn}</span></div>`;
       }
     });
     ticks.innerHTML = html;
@@ -1126,12 +1223,15 @@ function renderTimeline() {
   const k = g && g.cursor != null ? g.cursor : n - 1;
   $$(".tick", ticks).forEach((e, i) => { e.classList.toggle("past", i <= k); });
   const last = t[n - 1];
-  if (last && !last.reply && !last.human) ticks.lastChild && ticks.lastChild.classList.add("pending");
+  if (last && !last.stop && !last.reply && !last.human) ticks.lastChild && ticks.lastChild.classList.add("pending");
   const thumb = $("#thumb");
   thumb.classList.toggle("hidden", !n);
   thumb.style.left = pos(Math.max(0, k)) + "%";
   const rec = n ? t[Math.max(0, k)] : null;
-  $("#tl-label").innerHTML = rec ? `<b>#${rec.d.id}</b> · ${k + 1}/${n} · turn ${(rec.d.state || {}).turn || 0}` : "no decisions yet";
+  const label = $("#tl-label");
+  const what = rec && rec.stop ? `${esc(stopWho(g, rec))} · ${ACT_WORD[rec.act.kind] || rec.act.kind}` : rec ? `#${rec.d.id}` : "";
+  label.innerHTML = rec ? `<b>${what}</b> · ${k + 1}/${n} · turn ${recTurn(rec)}` : "no decisions yet";
+  label.title = rec && rec.stop ? stopLine(g, rec) : "";
   const live = g && g.mode !== "recorded";
   const lb = $("#live-btn");
   lb.classList.toggle("hidden", !live);
@@ -1144,7 +1244,7 @@ function renderTimeline() {
 function turnStarts(g) {
   const t = timeline(g), out = [];
   let last = -1;
-  t.forEach((r, k) => { const turn = (r.d.state || {}).turn || 0; if (turn !== last) { out.push(k); last = turn; } });
+  t.forEach((r, k) => { const turn = recTurn(r); if (turn !== last) { out.push(k); last = turn; } });
   return out;
 }
 function step(delta, byTurn) {
@@ -1247,14 +1347,14 @@ function renderStatus() {
   const rec = paused ? currentRec(g) : null;
   const state = g.mode === "recorded" ? "replay" : g.ended ? "done" : paused ? "paused" : g.mode === "demo" ? "demo" : "live";
   chip.className = `chip status ${state}`;
-  chip.textContent = paused && rec ? `PAUSED AT #${rec.d.id}` : { replay: "REPLAY", done: "ENDED", demo: "DEMO", live: "LIVE", paused: "PAUSED" }[state];
-  chip.title = paused ? "The board shows an earlier decision. Esc, End or “Back to live” follows the game again." : "";
+  chip.textContent = paused && rec ? `PAUSED AT ${recName(rec)}` : { replay: "REPLAY", done: "ENDED", demo: "DEMO", live: "LIVE", paused: "PAUSED" }[state];
+  chip.title = paused ? "The board shows an earlier moment. Esc, End or “Back to live” follows the game again." : "";
   $("#board").classList.toggle("past", paused);
   bar.classList.toggle("hidden", !paused);
   if (paused && rec) {
-    const st = rec.d.state || {};
     const behind = timeline(g).length - 1 - g.cursor;
-    $("#pause-text").innerHTML = `Viewing decision <b>#${rec.d.id}</b> (turn ${st.turn || 0}), not live<span class="behind"> · ${behind} newer</span>`;
+    const what = rec.stop ? `<b>${nameSpans(stopLine(g, rec))}</b>` : `decision <b>#${rec.d.id}</b>`;
+    $("#pause-text").innerHTML = `Viewing ${what} (turn ${recTurn(rec)}), not live<span class="behind"> · ${behind} newer</span>`;
   }
 }
 
@@ -1274,9 +1374,11 @@ function renderFeedbackHint() {
   const g = app.game, hint = $("#fb-hint");
   if (!g) { hint.innerHTML = "Open a game to leave notes."; return; }
   const rec = currentRec(g);
-  const st = rec ? rec.d.state || {} : {};
+  const dec = decisionAt(g, rec);  // on another player's move: the last decision before it
   const where = g.mode === "recorded" ? "this game's feedback.md" : "feedback.md, like a <code>!note</code> in duel chat";
-  hint.innerHTML = rec ? `Tagged with <b>decision #${rec.d.id}</b> (turn ${st.turn || 0}${g.multi ? `, ${esc(g.seat(rec.seat).deck_name || "seat " + rec.seat)}` : ""}) · saved to ${where}` : `Saved to ${where}`;
+  const seat = g.multi && rec ? `, ${esc(g.seat(rec.seat).deck_name || "seat " + rec.seat)}` : "";
+  hint.innerHTML = dec ? `Tagged with <b>decision #${dec.d.id}</b> (turn ${recTurn(rec)}${seat}) · saved to ${where}`
+    : rec ? `Tagged with turn ${recTurn(rec)} · saved to ${where}` : `Saved to ${where}`;
 }
 
 // ---------------------------------------------------------------- opening games
@@ -1284,6 +1386,7 @@ function renderFeedbackHint() {
 function resetView(g) {
   stopPlaying();
   app.game = g;
+  app.streamSeats = "all";  // the last game's reasoning filter would hide every decision of a one-seat game
   renderReview();
   app.lastSepTurn = 0;
   app.logCount = 0;
@@ -1310,9 +1413,10 @@ function rebuildPanes() {
   app.logCount = 0;
   $("#stream").innerHTML = "";
   $("#log").innerHTML = "";
+  for (const r of g.stops) r.el = null;
   for (const m of g.msgs) {
     if (m.type === "decision") { const r = g.byKey.get(key(m.seat || 0, m.decision.id)); if (r) addDecision(g, r, false); }
-    else if (m.type === "event" || (m.type === "reply" && m.say)) addLog(g, m);
+    else if (m.type === "event" || (m.type === "reply" && m.say)) { addLog(g, m); if (m._stop) addStop(g, m._stop, false); }
     else if (m.type === "feedback_ack") addNote(g, m, false);
   }
   $("#ticks")._dirty = true;
@@ -1320,43 +1424,64 @@ function rebuildPanes() {
   scrollToCurrent();
 }
 
-function openLive(id) {
+function openLive(id, seat = 0) {
   const info = app.live.find((x) => x.game_id === id);
   const demo = (info && info.seats && info.seats.some((s) => s.demo)) || id.startsWith("demo:");
+  app.seat = seat;
   resetView(new GameView(id, demo ? "demo" : "live"));
   connect(id);
   syncUrl();
   closeModal();
 }
 
-async function openRecorded(name, decision) {
+// `name`: a game's folder; for a self-play duel either seat's (the server merges both, and says which seat that
+// folder played). opts: `seat` (the board's bottom; default: that folder's seat), `dseat` (whose decision `decision`
+// is; default: the board's), `stop` (the n-th move of a player without decisions, instead of a decision).
+async function openRecorded(name, decision, opts = {}) {
   closeModal();
   const res = await fetch(`/api/recorded/${encodeURIComponent(name)}`);
   if (!res.ok) return toast("Couldn't open that game", name, "bad");
   const data = await res.json();
-  const g = new GameView(`rec:${name}`, "recorded");
+  const g = new GameView(data.game_id || `rec:${name}`, "recorded");
+  app.seat = opts.seat ?? data.seat ?? 0;
   resetView(g);
   for (const m of data.messages) { try { ingest(g, m, false); } catch (e) { renderError("ingest", e, m); } }
+  const seat = app.seat;
+  if (g.seats.size && !g.seats.has(app.seat)) app.seat = Math.min(...g.seats.keys());  // e.g. ?seat=1 on a one-seat game
   renderHeader();
   const t = timeline(g);
   let k = 0;
-  if (decision != null) { const j = t.findIndex((r) => r.d.id === +decision); if (j >= 0) k = j; }
+  if (opts.stop != null) {
+    const j = t.findIndex((r) => r.stop && r.n === +opts.stop);
+    if (j >= 0) k = j;
+  } else if (decision != null) {
+    const dseat = opts.dseat ?? app.seat;
+    const j = t.findIndex((r) => !r.stop && r.d.id === +decision && r.seat === dseat);
+    if (j >= 0) k = j;
+  }
   g.cursor = Math.min(k, Math.max(0, t.length - 1));
   $("#ticks")._dirty = true;
-  applyCursor(false);
-  scrollToCurrent();
+  if (app.seat !== seat) rebuildPanes();  // the log and the stream were built for the other seat
+  else { applyCursor(false); scrollToCurrent(); }
   syncUrl();
   connect("");  // only the game list from now on
 }
 
+// The URL says what is on screen: the game, the board's seat, and the decision (with its seat when it isn't the
+// board's) or the other player's move (`stop`, its number in the game) the cursor is on.
 function syncUrl() {
   const g = app.game;
   const p = new URLSearchParams();
   if (g) {
     p.set("game", g.id);
-    if (g.cursor != null) { const r = currentRec(g); if (r) p.set("d", r.d.id); }
+    if (g.cursor != null) {
+      const r = currentRec(g);
+      if (r && r.stop) p.set("stop", r.n);
+      else if (r) { p.set("d", r.d.id); if (r.seat !== app.seat) p.set("ds", r.seat); }
+    }
+    if (app.seat) p.set("seat", app.seat);
   }
-  for (const k of ["theme", "tab", "seat", "width"]) if (app.params.get(k)) p.set(k, app.params.get(k));
+  for (const k of ["theme", "tab", "width"]) if (app.params.get(k)) p.set(k, app.params.get(k));
   history.replaceState(null, "", `${location.pathname}?${p}${location.hash}`);
 }
 
@@ -1485,9 +1610,16 @@ function renderGames(open) {
   }).join("");
   const rec = app.recorded.map((x) => {
     const state = x.result || "unfinished";
+    // Both seats of a self-play duel are one entry (`seats`, as a live game's): the winner marked, both backends.
+    const pair = x.seats && x.seats.length > 1;
+    const title = pair ? x.seats.map((s) => s.result === "win" ? `<span class="wn" title="won">${esc(s.deck_name || s.deck || "?")}${ICON.check}</span>` : esc(s.deck_name || s.deck || "?")).join(`<span class="vs">vs</span>`)
+      : `${esc(x.deck_name || x.deck || "?")}<span class="vs">vs</span>${esc(x.opponent || "?")}`;
+    const res = pair ? (x.winner ? "" : `<span class="res ${state === "draw" ? "draw" : "unfinished"}">${state === "draw" ? "DRAW" : "UNFINISHED"}</span>`)
+      : `<span class="res ${state}">${esc(state.toUpperCase())}</span>`;
+    const labels = pair ? [...new Set(x.seats.map((s) => s.label).filter(Boolean))] : x.backend ? [x.backend] : [];
     return `<button class="gitem ${g && g.id === x.game_id ? "current" : ""}" data-rec="${esc(x.name)}">
-      <div class="gt">${esc(x.deck_name || x.deck || "?")}<span class="vs">vs</span>${esc(x.opponent || "?")}<span class="res ${state}">${esc(state.toUpperCase())}</span></div>
-      <div class="gm"><span>${fmtStarted(x.started) || esc(x.name)}</span><span>${x.decisions} decisions</span><span>${x.turns} turns</span>${x.backend ? `<span class="chip">${esc(x.backend)}</span>` : ""}${x.mode && x.mode !== "play" ? `<span class="chip">${esc(x.mode)}</span>` : ""}${x.notes ? `<span class="chip">${x.notes} note${x.notes > 1 ? "s" : ""}</span>` : ""}${x.latest ? `<span class="chip">latest</span>` : ""}</div></button>`;
+      <div class="gt">${title}${res}</div>
+      <div class="gm"><span>${fmtStarted(x.started) || esc(x.name)}</span><span>${x.decisions} decisions</span><span>${x.turns} turns</span>${labels.map((l) => `<span class="chip">${esc(l)}</span>`).join("")}${x.mode && x.mode !== "play" ? `<span class="chip">${esc(x.mode)}</span>` : ""}${x.notes ? `<span class="chip">${x.notes} note${x.notes > 1 ? "s" : ""}</span>` : ""}${x.latest ? `<span class="chip">latest</span>` : ""}</div></button>`;
   }).join("");
   const html = `<div class="modal-head"><h2>Games</h2><span class="sub">live games in this process, and every log under games/</span><div class="spacer"></div><button class="icon-btn" data-close title="Close (Esc)">✕</button></div>
     <div class="modal-body">
@@ -1565,8 +1697,9 @@ async function sendFeedback(ev) {
   const g = app.game;
   if (!text || !g) return;
   const rec = currentRec(g);
+  const dec = decisionAt(g, rec);  // on another player's move: the last decision before it
   const body = { game_id: g.id, seat: rec ? rec.seat : app.seat, text };
-  if (rec && (g.cursor != null || g.mode === "recorded")) { body.decision = rec.d.id; body.turn = (rec.d.state || {}).turn; }
+  if (rec && (g.cursor != null || g.mode === "recorded")) { if (dec) body.decision = dec.d.id; body.turn = recTurn(rec); }
   $("#fb-send").disabled = true;
   try {
     const r = await fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -1628,6 +1761,7 @@ function wire() {
     app.prevLp = {};
     renderHeader();
     rebuildPanes();
+    syncUrl();
   };
   $("#reasoning-seats").onclick = (e) => {
     const b = e.target.closest("button[data-stream-seat]");
@@ -1657,13 +1791,25 @@ function wire() {
     lastTop = pane.scrollTop;
   });
   pane.addEventListener("click", (e) => {
+    const g = app.game;
+    const move = e.target.closest(".mv, .turnsep.stop");  // another player's move
+    const stop = move && g && g.stops.find((r) => r.el === move);
+    if (stop) {
+      if (String(getSelection && getSelection()).trim()) return;
+      const k = timeline(g).indexOf(stop);
+      if (k >= 0) { stopPlaying(); seek(k, { scroll: false }); }
+      return;
+    }
     const card = e.target.closest(".dc");
-    const rec = card && app.game && app.game.decs.find((r) => r.el === card);
+    const rec = card && g && g.decs.find((r) => r.el === card);
     if (!rec) return;
     if (e.target.closest("[data-more]")) { rec.expanded = true; fillCard(card, rec); return; }
     if (e.target.closest("[data-plan]")) { rec.planOpen = !rec.planOpen; fillCard(card, rec); return; }
     if (String(getSelection && getSelection()).trim()) return;  // selecting text to copy, not seeking
-    const k = timeline(app.game).indexOf(rec);
+    const t = timeline(g);
+    const k = t.indexOf(rec);
+    // Reading the newest decision never leaves the live view, even with the other player's moves after it.
+    if (g.cursor == null && followable(g) && !t.slice(k + 1).some((r) => !r.stop)) return;
     if (k >= 0) { stopPlaying(); seek(k, { scroll: false }); }
   });
   // Track: click or drag to scrub.
@@ -1709,7 +1855,7 @@ function wire() {
     if (e.key === "ArrowLeft") { e.preventDefault(); step(-1, e.shiftKey); }
     else if (e.key === "ArrowRight") { e.preventDefault(); step(1, e.shiftKey); }
     else if (e.key === "Home") { e.preventDefault(); stopPlaying(); seek(0); }
-    else if (e.key === "End") { e.preventDefault(); stopPlaying(); seek(timeline(app.game || { decs: [] }).length - 1); }
+    else if (e.key === "End") { e.preventDefault(); stopPlaying(); seek(timeline(app.game || { decs: [], stops: [] }).length - 1); }
     else if (e.key === " ") { e.preventDefault(); togglePlay(); }
     else if (e.key === "l" || e.key === "L") { stopPlaying(); seek(null); }
     else if (e.key === "g" || e.key === "G") showGames();
@@ -1746,8 +1892,9 @@ async function main() {
   if (p.get("seat")) app.seat = +p.get("seat");
   if (p.get("tab")) setTab(p.get("tab"));
   const game = p.get("game");
-  if (game && game.startsWith("rec:")) await openRecorded(game.slice(4), p.get("d"));
-  else if (game) { app.live = []; openLive(game); }
+  const num = (k) => (p.get(k) != null && p.get(k) !== "" && !isNaN(+p.get(k)) ? +p.get(k) : null);
+  if (game && game.startsWith("rec:")) await openRecorded(game.slice(4), p.get("d"), { seat: num("seat"), dseat: num("ds"), stop: num("stop") });
+  else if (game) { app.live = []; openLive(game, num("seat") ?? 0); }
   else connect("");
   if (p.get("tab")) setTab(p.get("tab"));
 }

@@ -351,7 +351,9 @@
     try { data = await api("/api/games"); } catch { return; }
     if (!alive(p)) return;
     const live = (data.live || []).filter((g) => g.live).map((g) => `<button class="grow" data-live="${esc(g.game_id)}"><span class="gname">${esc(g.title)}</span><span class="gmeta">turn ${g.turn} · ${g.decisions} decisions</span><span class="chip livechip">LIVE</span></button>`);
-    const rec = (data.recorded || []).slice(0, 7 - live.length).map((g) => `<button class="grow" data-rec="${esc(g.name)}"><span class="gname">${esc(g.deck_name || g.deck || "?")} <span class="vs">vs</span> ${esc(g.opponent || "?")}</span><span class="gmeta">${when(g.started) || esc(g.name)}${g.mode && g.mode !== "play" ? ` · ${esc(g.mode)}` : ""}${g.notes ? ` · ${plural(g.notes, "note")}` : ""}</span>${resultChip(g.result || "unfinished")}</button>`);
+    // A self-play duel is one entry with both seats (`seats`): the winner marked instead of seat A's result.
+    const pairName = (g) => g.seats.map((s) => s.result === "win" ? `<span class="wn" title="won">${esc(s.deck_name || s.deck || "?")}</span>` : esc(s.deck_name || s.deck || "?")).join(` <span class="vs">vs</span> `);
+    const rec = (data.recorded || []).slice(0, 7 - live.length).map((g) => `<button class="grow" data-rec="${esc(g.name)}"><span class="gname">${g.seats && g.seats.length > 1 ? pairName(g) : `${esc(g.deck_name || g.deck || "?")} <span class="vs">vs</span> ${esc(g.opponent || "?")}`}</span><span class="gmeta">${when(g.started) || esc(g.name)}${g.mode && g.mode !== "play" ? ` · ${esc(g.mode)}` : ""}${g.notes ? ` · ${plural(g.notes, "note")}` : ""}</span>${g.seats && g.seats.length > 1 && g.winner ? "" : resultChip(g.result || "unfinished")}</button>`);
     const box = $("#home-games");
     box.innerHTML = [...live, ...rec].join("") || `<div class="empty-note">No games yet.</div>`;
     box.onclick = (e) => {

@@ -16,6 +16,39 @@ def card_brief(db, cid):
     return {"n": card.name, "t": card.type, "atk": card.atk, "def": card.defense, "lv": card.level & 0xFF}
 
 
+HAND, MZONE, SZONE = 0x2, 0x4, 0x8
+
+
+def action(db, ev):
+    """A player's own move in an event, for the panel's timeline (docs/web.md, `act`): {kind, player, text}, with
+    `player` relative to the seat that logged it (0 that seat, 1 its opponent) and `text` the move without its
+    subject ('Normal Summons "X"'). kind: `turn` (a turn starts), `summon` (the start of a Summon: its `summoned`
+    half is no move of its own), `set` (a card Set from the hand), `activate`, `attack`. None for anything else."""
+    e = ev.get("e")
+    named = lambda cid, hidden="a face-down card": f'"{db.name(cid)}"' if cid else hidden  # noqa: E731
+    if e == "new_turn":
+        return {"kind": "turn", "player": ev.get("player"), "text": f"Turn {ev.get('turn')}"}
+    if e == "summoning":
+        to = ev.get("to") or {}
+        how = ("Special Summons" if ev.get("special") else "Flip Summons" if ev.get("flip")
+               else "Normal Summons" if "window" in ev else "Summons")
+        return {"kind": "summon", "player": to.get("c"), "text": f"{how} {named(ev.get('id'))}"}
+    if e == "move":
+        f, t = ev.get("from") or {}, ev.get("to") or {}
+        if f.get("l") == HAND and t.get("l") in (MZONE, SZONE) and f.get("c") == t.get("c") and (t.get("p") or 0) & 0xA:
+            what = "a monster" if t["l"] == MZONE else "a Spell/Trap"
+            return {"kind": "set", "player": t.get("c"), "text": f"Sets {named(ev.get('id'), what)}"}
+        return None
+    if e == "chaining":
+        return {"kind": "activate", "player": ev.get("player"), "text": f"activates {named(ev.get('id'))}"}
+    if e == "attack":
+        attacker, target = ev.get("attacker") or {}, ev.get("target")
+        whom = named(target.get("id"), "a face-down monster") if target else "directly"
+        return {"kind": "attack", "player": attacker.get("c"),
+                "text": f"attacks {whom} with {named(attacker.get('id'))}"}
+    return None
+
+
 def chat_line(ev):
     """A chat event the way the agent's duel log words it (None for echoes, system lines and !notes)."""
     msg = (ev.get("message") or "").strip()
@@ -56,6 +89,13 @@ class Renderer:
             ev = msg.get("ev") or {}
             if "text" not in msg:
                 msg["text"] = self.event_text(words, ev)
+            if "act" not in msg:
+                try:
+                    act = action(self.db, ev)
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    act = None
+                if act and act["player"] in (0, 1):
+                    msg["act"] = act
             ids = event_ids(ev)
             if ev.get("e") == "chaining" and "desc_text" not in msg:
                 msg["desc_text"] = self.db.desc(ev.get("desc"))

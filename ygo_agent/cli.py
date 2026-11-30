@@ -368,7 +368,7 @@ def cmd_web(args, cfg):
     if args.demo:
         demo.Demo(args.demo, db, speed=args.speed, loop=args.loop).start()
         print(paint(DIM, f"Demo: replaying {args.demo} at {args.speed:g}x speed as a live game."))
-    games = len(srv.panel.library.names())
+    games = srv.panel.library.count()  # a self-play duel's two seat folders are one game
     print(paint(DIM, f"{games} recorded game(s) in {srv.panel.library.games_dir}. Games, training and the other "
                      f"commands you start in the app run as jobs (output in {srv.panel.app.runner.dir}). "
                      "Ctrl+C stops the app and its jobs."))

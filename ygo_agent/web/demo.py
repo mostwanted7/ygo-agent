@@ -6,7 +6,7 @@ import threading
 import time
 
 from .bus import BUS
-from .recorded import load_game
+from .recorded import find_pair, load_game, load_match
 
 QUIET_EVENTS = ("chain_end", "draw", "chat", "room")
 FINAL_META = ("result", "ended", "stats")
@@ -37,10 +37,18 @@ def pace(prev, msg):
 
 
 class Demo:
+    """One seat's folder; for a self-play duel whose other seat logged next to it, both seats (as the live panel
+    showed them)."""
+
     def __init__(self, game_dir, db, speed=2.0, bus=BUS, loop=False):
         self.game_dir = game_dir
-        self.name = os.path.basename(os.path.realpath(game_dir))
-        self.messages = load_game(game_dir, db, self.name)
+        pair = find_pair(os.path.realpath(game_dir))
+        if pair:
+            self.name = os.path.basename(pair[0])
+            self.messages = load_match(pair, db, self.name)
+        else:
+            self.name = os.path.basename(os.path.realpath(game_dir))
+            self.messages = load_game(game_dir, db, self.name)
         self.speed = max(float(speed), 0.01)
         self.bus = bus
         self.loop = loop
@@ -74,8 +82,10 @@ class Demo:
                 out["demo"] = True
             elif out["type"] == "meta":
                 # A finished game's meta.json knows the result; the demo is live until its game_end.
-                outcome.update({k: out.pop(k) for k in FINAL_META if k in out})
+                outcome.setdefault(out.get("seat", 0), {}).update({k: out.pop(k) for k in FINAL_META if k in out})
             self.bus.publish(out)
             prev = msg
-        if outcome:
-            self.bus.publish({"type": "meta", "game_id": self.game_id, "seat": 0, "ts": round(time.time(), 3), **outcome})
+        for seat, final in sorted(outcome.items()):
+            if final:
+                self.bus.publish({"type": "meta", "game_id": self.game_id, "seat": seat, "ts": round(time.time(), 3),
+                                  **final})

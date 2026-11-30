@@ -4,7 +4,7 @@ recorded games, and the feedback box. It binds 127.0.0.1 by default: it serves y
     GET  /                      the panel (static/index.html); with `ygo-agent web`, the app around it
     GET  /stream?game=ID        SSE: the game list, then game ID's backlog and live messages (Last-Event-ID resumes)
     GET  /api/games             {"live": [...], "recorded": [...]}
-    GET  /api/recorded/NAME     a recorded game as bus messages
+    GET  /api/recorded/NAME     a recorded game as bus messages (both seats of a self-play duel, from either folder)
     GET  /card/CODE.jpg         a card picture (EDOPro's pics, the download cache, a download, or a placeholder)
     GET  /cardinfo/CODE         the card's name, type line and text
     POST /api/feedback          {"game_id", "seat", "text", "decision"?, "turn"?} -> saved like a `!note`
@@ -108,9 +108,10 @@ class Panel:
         ack = self.bus.feedback(gid, seat, text, decision=decision, turn=turn)  # a live seat: like a !note
         if ack is not None:
             return 200, {"ok": True, "live": True, **ack}
-        # A recorded game (or a demo of one, or a live game a job relays): straight into its folder's feedback.md.
+        # A recorded game (or a demo of one, or a live game a job relays): straight into its folder's feedback.md
+        # (for a self-play duel, the folder of the seat the note is about).
         if gid.startswith("rec:"):
-            folder = self.library.path(gid[4:])
+            folder = self.library.folder(gid[4:], seat)
         else:
             folder = self.bus.seat_info(gid, seat).get("dir")
             folder = folder if folder and os.path.isfile(os.path.join(folder, "game.jsonl")) else None
@@ -211,11 +212,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"live": self.panel.bus.games(), "recorded": self.panel.library.list()})
             m = RECORDED.match(path)
             if m:
-                msgs = self.panel.library.load(m.group(1), self.panel.db)
+                lib, name = self.panel.library, m.group(1)
+                msgs = lib.load(name, self.panel.db)
                 if msgs is None:
                     return self.send_json({"error": "no such game"}, 404)
-                return self.send_json({"name": m.group(1), "summary": self.panel.library.summary(m.group(1)),
-                                       "messages": msgs})
+                canonical, seat = lib.seat_of(name)
+                return self.send_json({"name": name, "game_id": f"rec:{canonical}", "seat": seat,
+                                       "summary": lib.game(name), "messages": msgs})
             m = CARD.match(path)
             if m:
                 data, ctype = self.panel.pics.get(int(m.group(1)))

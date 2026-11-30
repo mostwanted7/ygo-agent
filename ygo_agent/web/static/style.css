@@ -497,6 +497,16 @@ svg { display: block; }
 .turnsep .pill { padding: 3px 9px; border-radius: 999px; }
 .turnsep.me .pill { color: var(--me); background: var(--me-bg); }
 .turnsep.opp .pill { color: var(--opp); background: var(--opp-bg); }
+/* the moves of a player without decisions (a human, a WindBot deck AI): timeline stops of their own */
+.turnsep.stop { cursor: pointer; }
+.turnsep.stop.current .pill { box-shadow: 0 0 0 2px var(--accent); }
+.mv { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; padding: 5px 10px; border-radius: 9px; font-size: 12.5px; line-height: 1.4; color: var(--text-2); background: var(--opp-bg); border: 1px solid transparent; border-left: 3px solid var(--opp); cursor: pointer; }
+.mv.me { background: var(--me-bg); border-left-color: var(--me); }
+.mv:hover { border-color: var(--line-2); }
+.mv .t { font: 700 10.5px/1 var(--mono); color: var(--faint); flex: none; }
+.mv .tx b { font-weight: 700; color: var(--text); }
+.mv.current { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.mv.new { animation: cardin .4s cubic-bezier(.2, .8, .2, 1); }
 
 /* decision cards */
 .dc {
@@ -605,7 +615,7 @@ svg { display: block; }
 .fbitem { margin: 0 0 10px; padding: 9px 12px; border-radius: 12px; font-size: 13px; background: var(--warn-bg); border: 1px solid rgba(251, 191, 36, .3); color: var(--text); display: flex; gap: 9px; }
 .fbitem svg { width: 16px; height: 16px; color: var(--warn); flex: none; margin-top: 1px; }
 .fbitem small { display: block; color: var(--dim); font-size: 11.5px; }
-.dc.future, .fbitem.future, .turnsep.future, .ev.future { display: none; }
+.dc.future, .fbitem.future, .turnsep.future, .ev.future, .mv.future { display: none; }
 
 /* event log */
 #log { font-size: 12.5px; padding-top: 6px; }
@@ -662,6 +672,10 @@ svg { display: block; }
 .tick.diverge { background: var(--warn); }
 .tick.past { opacity: 1; }
 .tick.pending { background: var(--accent-2); animation: pulse 1s infinite; }
+.tick.mv { width: 2px; height: 7px; margin: -3.5px 0 0 -1px; border-radius: 1px; background: var(--opp); opacity: .45; }
+.tick.mv.me { background: var(--me); }
+.tick.mv.turnstart { height: 11px; margin-top: -5.5px; }
+.tick.mv.past { opacity: .85; }
 .turnmark { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
 .turnmark span { position: absolute; top: -2px; left: 4px; font: 700 9.5px/1 var(--mono); color: var(--faint); white-space: nowrap; }
 .turnmark.opp span { color: var(--opp); opacity: .8; }
@@ -718,6 +732,8 @@ svg { display: block; }
 .res.win { color: var(--good); background: var(--good-bg); }
 .res.loss { color: var(--bad); background: var(--bad-bg); }
 .res.draw, .res.unfinished { color: var(--dim); background: var(--panel-3); }
+.gitem .gt .wn, .gname .wn { color: var(--good); display: inline-flex; align-items: center; gap: 3px; }
+.gitem .gt .wn svg { width: 13px; height: 13px; flex: none; }
 .res.live { color: var(--bad); background: var(--bad-bg); }
 
 .toasts { position: fixed; right: 18px; top: 66px; z-index: 60; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
