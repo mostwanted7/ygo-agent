@@ -45,6 +45,14 @@ def test_unknown_stack_card_is_an_error(engine, deck_files, capsys):
         raise AssertionError("expected an error")
 
 
+def test_host_refuses_two_human_seats(capsys):
+    """`host` needs an AI seat: two humans are refused before the engine loads or a room opens."""
+    with pytest.raises(SystemExit) as e:
+        main(["host", "--seat0", "human", "--seat1", "human", "--port", "0"])
+    assert "at least one AI seat" in str(e.value) and "EDOPro" in str(e.value)
+    assert "arena room" not in capsys.readouterr().out
+
+
 def free_port():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))

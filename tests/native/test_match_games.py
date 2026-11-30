@@ -6,7 +6,6 @@ import asyncio
 import json
 import os
 import socket
-import struct
 import threading
 import time
 
@@ -233,53 +232,3 @@ def test_play_command_hosts_a_room_for_the_human(tmp_path, engine, capsys):
     assert "Results (1 game)" in text and done.log.position == 1
     assert done.log.replay is not None  # EDOPro gets the replay at the end
 
-
-def test_solo_command_seats_one_person_twice(tmp_path, engine, capsys):
-    """`solo`: two clients with the same player name (one person, two EDOPro windows) take seats A and B; --first
-    and --stack-a apply to them, and the run folder gets the results and the replay."""
-    from ygo_agent.arena.deck import load_ydk
-    from ygo_agent.arena.policies import RandomPolicy
-    from ygo_agent.core.constants import Msg
-
-    class Cards:  # what RandomPolicy needs of a SeatView to declare card names
-        cards = engine.cards
-    port = free_port()
-    here = os.path.join(os.path.dirname(__file__), "..", "..", "decks")
-    saffira = load_ydk(os.path.join(here, "saffira", "deck.ydk"), engine.cards).deck
-    blackwing = load_ydk(os.path.join(here, "blackwing", "deck.ydk"), engine.cards).deck
-    card = next(c for c in saffira.main if c not in blackwing.main)
-    done = threading.Event()
-
-    def windows():
-        async def go():
-            clients = []
-            for n, deck in enumerate((saffira, blackwing)):  # A joins first
-                await asyncio.sleep(1.0)
-                policy = RandomPolicy(n + 7)
-                c = ArenaClient("Rebel", deck, lambda prompt, p=policy: p(prompt, Cards), rematch=False)
-                clients.append(await c.connect("127.0.0.1", port))
-                await asyncio.sleep(0.3)
-            for c in clients:
-                await c.wait(240)
-                await c.close()
-            return [c.log for c in clients]
-        done.logs = asyncio.run(go())
-        done.set()
-    threading.Thread(target=windows, daemon=True).start()
-    cli.main(["solo", "--port", str(port), "--no-lan", "--games", "1", "--first", "b", "--seed", "3",
-              "--stack-a", engine.cards.name(card), "--games-dir", str(tmp_path / "games")])
-    assert done.wait(30)
-    text = capsys.readouterr().out
-    assert "you vs you" in text and "no turn timer" in text and "Open EDOPro twice" in text
-    assert "Rebel joined duelist seat A" in text and "Rebel joined duelist seat B" in text
-    assert "Results (1 game)" in text
-    a, b = done.logs
-    assert (a.position, b.position) == (0, 1) and (a.team, b.team) == (1, 0)  # B went first
-    assert a.host_info.time_limit == 0 and a.replay is not None
-    draw = next(m for m in a.game if m[0] == Msg.DRAW and m[1] == a.team)
-    assert struct.unpack_from("<I", draw, 6)[0] == card
-    (run_dir,) = [d for d in (tmp_path / "games" / "matches").iterdir() if d.name != "latest"]
-    saved = json.load(open(run_dir / "results.json"))
-    assert run_dir.name.endswith("human-vs-human") and saved["path"] == "arena" and len(saved["games"]) == 1
-    assert [s["kind"] for s in saved["games"][0]["seats"]] == ["human", "human"]
-    assert (run_dir / "game-001.yrpX").is_file()

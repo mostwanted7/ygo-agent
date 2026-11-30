@@ -326,8 +326,11 @@ async def _host(args, engine: Engine, seats: list[tuple[str, str]], max_matches:
 
 
 def cmd_host(args) -> int:
-    engine = _engine(args)
     seats = [args.seat0, args.seat1]
+    if all(kind == "human" for kind, _ in seats):
+        sys.exit("error: host needs at least one AI seat (windbot:, ai: or agent:); for a duel between two people, "
+                 "host it in EDOPro")
+    engine = _engine(args)
     label = "host_" + "-vs-".join((a or k).replace(":", "-") for k, a in seats)
     return asyncio.run(_host(args, engine, seats, args.games, rematch=True, label=label))
 

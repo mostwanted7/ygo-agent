@@ -12,7 +12,7 @@ Seat specs (`SeatSpec.parse`):
                        in EDOPro's deck folder; the backend is a [backends.NAME] profile (default: agent.backend).
   heuristic, random    the no-LLM baselines on the config's deck; heuristic:<deck> names the deck.
   windbot:<deck AI>    one of EDOPro's WindBot deck AIs (`python -m ygo_agent.arena list-bots`).
-  human                someone who joins from EDOPro.
+  human                someone who joins from EDOPro (one seat at most: the other must be an AI).
 
 Two AI seats with nobody watching play in-process, straight on the core (no sockets), `parallel` matches at a time,
 each seat with its own backend sessions. A WindBot or human seat, or `spectate`, puts the games in an arena room that
@@ -97,6 +97,13 @@ class SeatSpec:
 
 SPEC_HELP = ("<deck>[:<backend>] (deck: a deck in decks/ or your decks dir, a .ydk path or an EDOPro deck name), "
              "heuristic[:<deck>], random[:<deck>], windbot:<deck AI> or human")
+
+
+def check_seats(a: SeatSpec, b: SeatSpec) -> None:
+    """A duel needs an AI seat: ygo-agent doesn't host duels between two people (EDOPro does that by itself)."""
+    if a.kind == "human" and b.kind == "human":
+        raise MatchError("both seats are human: a duel needs at least one AI seat (an AI deck or a WindBot deck AI). "
+                         "For a duel between two people, host it in EDOPro.")
 
 
 def load_profile(deck: str | None, db, cfg: dict, playbook: str | None = None):
@@ -263,16 +270,11 @@ def duration(seconds: float) -> str:
     return f"{m}m{s:02d}s" if m < 60 else f"{m // 60}h{m % 60:02d}m"
 
 
-def join_instructions(port: int, spectator: bool, both: bool = False) -> list[str]:
-    """How to join the room from EDOPro. `both`: one person takes both duelist seats from two EDOPro windows."""
-    if both:
-        lines = ["Open EDOPro twice. In each window: LAN Mode → type Host address 127.0.0.1 and port "
-                 f"{port} → Join, pick a deck, Ready. The first window to join is seat A, the second seat B."]
-    else:
-        who = "as a spectator (both duelist seats are taken)" if spectator else "and take the free duelist seat"
-        lines = [f"In EDOPro: LAN Mode → type Host address 127.0.0.1 and port {port} → Join, {who}."]
-    return lines + ["  (Type the address: EDOPro's LAN room list may not show the room, and its Refresh button can "
-                    "crash EDOPro.)"]
+def join_instructions(port: int, spectator: bool) -> list[str]:
+    who = "as a spectator (both duelist seats are taken)" if spectator else "and take the free duelist seat"
+    return [f"In EDOPro: LAN Mode → type Host address 127.0.0.1 and port {port} → Join, {who}.",
+            "  (Type the address: EDOPro's LAN room list may not show the room, and its Refresh button can crash "
+            "EDOPro.)"]
 
 
 # --- the stdin "press Enter" helper for spectator waits -------------------------------------------------------------
@@ -391,6 +393,7 @@ class _Run:
         self.windbot = None
         self._live = set()
         self.network = spectate or any(s.kind in ("windbot", "human") for s in self.specs)
+        check_seats(*self.specs)
         if best_of not in (1, 3, 5):
             raise MatchError("best_of must be 1, 3 or 5")
         if games is not None and games < 1:
@@ -822,10 +825,9 @@ class _Run:
                              "ygo-agent) hosting on it? Pick another port with --port.") from None
         room.listen_port = server.port
         if human:
-            both = all(s.kind == "human" for s in self.seats)
             self.say(paint(BOLD + ";" + YELLOW, f"\nThe room is open on port {server.port}."),
-                     *[paint(YELLOW, line) for line in join_instructions(server.port, spectator=False, both=both)],
-                     paint(DIM, f"Waiting for {'both windows' if both else 'you'} to join. Ctrl+C closes the room."))
+                     *[paint(YELLOW, line) for line in join_instructions(server.port, spectator=False)],
+                     paint(DIM, "Waiting for you to join. Ctrl+C closes the room."))
         procs: list[WindBotProcess] = []
 
         def launch(s) -> WindBotProcess:

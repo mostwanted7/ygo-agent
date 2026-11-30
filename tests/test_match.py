@@ -16,7 +16,7 @@ from ygo_agent.agent import prompts
 from ygo_agent.agent.brain import DuelBrain, event_ids
 from ygo_agent.agent.gamelog import GameLog
 from ygo_agent.agent.profile import Profile
-from ygo_agent.match import MatchError, SeatSpec, load_profile
+from ygo_agent.match import MatchError, SeatSpec, load_profile, run_games
 
 
 # ---- seat specs ----
@@ -47,6 +47,17 @@ def test_seat_specs_print_back_and_reject_nonsense():
         with pytest.raises(MatchError):
             SeatSpec.parse(bad)
     assert SeatSpec.coerce("human") == SeatSpec("human") and SeatSpec.coerce(SeatSpec("human")).kind == "human"
+
+
+def test_two_human_seats_are_refused(cfg, tmp_path):
+    """A duel needs an AI seat: run_games and `selfplay --a human --b human` refuse two people before hosting a room
+    (they can duel in EDOPro)."""
+    from ygo_agent import cli
+    with pytest.raises(MatchError, match="host it in EDOPro"):
+        run_games("human", SeatSpec("human"), games=None, cfg=cfg)
+    with pytest.raises(SystemExit) as e:
+        cli.main(["selfplay", "--a", "human", "--b", "human", "--no-web", "--games-dir", str(tmp_path)])
+    assert "at least one AI seat" in str(e.value)
 
 
 def test_decks_come_from_folders_paths_or_edopro(db, cfg, tmp_path):

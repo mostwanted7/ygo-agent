@@ -47,13 +47,13 @@ def test_two_seats_of_one_game_and_the_game_list():
     bus.publish(msg("g", "game_start", seat=1, deck_name="Blackwing"))
     bus.publish(msg("g", "meta", seat=1, backend={"label": "local (openai, qwen3:14b)"}))
     bus.publish(msg("g", "decision", seat=0, decision={"id": 1, "kind": "idle", "state": {"turn": 3}}))
-    bus.publish(msg("solo", "game_start", deck_name="Saffira"))
-    bus.publish(msg("solo", "meta", opponent="Rival"))
+    bus.publish(msg("one-seat", "game_start", deck_name="Saffira"))
+    bus.publish(msg("one-seat", "meta", opponent="Rival"))
     games = {g["game_id"]: g for g in bus.games()}
     assert games["g"]["title"] == "Saffira vs Blackwing" and len(games["g"]["seats"]) == 2
     assert games["g"]["seats"][1]["label"] == "local (openai, qwen3:14b)"
     assert games["g"]["decisions"] == 1 and games["g"]["turn"] == 3 and games["g"]["live"]
-    assert games["solo"]["title"] == "Saffira vs Rival"
+    assert games["one-seat"]["title"] == "Saffira vs Rival"
     bus.publish(msg("g", "game_end", seat=0, result="win"))
     assert bus.seat_info("g", 0)["result"] == "win" and {g["game_id"]: g for g in bus.games()}["g"]["live"]
     bus.publish(msg("g", "game_end", seat=1, result="loss"))
