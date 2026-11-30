@@ -6,7 +6,7 @@
 Play against it, watch AI decks face each other, or get advice while you play. A local browser app shows the board,
 each decision, and the model's explanation and plan.
 
-**[v0.1.0-beta.2](https://github.com/mostwanted7/ygo-agent/releases/tag/v0.1.0-beta.2) · Linux · Open source (AGPL-3.0-or-later).**
+**[v0.1.0-beta.3](https://github.com/mostwanted7/ygo-agent/releases/tag/v0.1.0-beta.3) · Linux · Open source (AGPL-3.0-or-later).**
 See the [changelog](CHANGELOG.md) for changes.
 
 ![The web panel: a live duel with the agent's decisions, explanations and plan](docs/img/demo.gif)

@@ -1,13 +1,41 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 beta 3 (2026-11-30)
 
+**Replays**
+- A recorded AI vs AI game is one game in the web app, as it was live: both AIs' decisions and reasoning in order,
+  listed once as "A vs B" with the winner marked, instead of one entry per seat that each showed only one side.
+  Opening it from either seat's folder puts that seat at the bottom; a note goes to that seat's `feedback.md`.
+- The other player's moves are steps on the timeline, live and recorded: a player who makes no decisions on the
+  panel (you in `play`, a WindBot deck AI, the opponent in a coach game) gets a step at the start of their turn and
+  one per Summon, Set, activation and attack, so stepping through a game no longer jumps from your turn 1 to turn 3.
+- The board turns a Flip Summoned monster face-up and resets the phase at a new turn.
+
+**Play**
+- `solo` (duel yourself from two EDOPro windows, no AI) is removed: EDOPro does that by itself. ygo-agent refuses a
+  duel between two human seats (`selfplay --a human --b human`, the arena's low-level `host`).
 - Removed agent chat, including canned banter and feedback acknowledgments. Human `!notes` still save to the
   game log. Legacy `--chat` flags and config values are accepted but cannot enable chat.
 - Games no longer crash when EDOPro's updater rewrites the core library mid-game: the core is loaded from a
   private copy (in `~/.cache/ygo-agent/core`, the newest three kept).
+- Starting a game right after stopping one no longer fails with "port 7911 is in use" while the last room's
+  connections linger.
+- "At least" sum selections (Ritual Tributes) are explained in the prompt, and a selection with a surplus card is
+  sent back to the model with the reason instead of being answered by the fallback.
+- The games folder keeps the newest 200 games (`games_keep`, 0 keeps all); the latest game, games with notes
+  `learn` hasn't used and games written to in the last hour always stay.
+
+**Decks and training**
 - Four more trained decks ship with playbooks: Chain Beat, Domain Monarchs, Galaxy-Eyes and Rose Garden. Saffira's
   deck list now matches the owner's current list, and Blackwing's playbook takes a new lesson on holding Icarus Attack.
+- Playbooks stay generalized: principles, not match history. The general playbook learned to save a one-shot
+  blocker for the biggest attack and to read activation punishers before activating; Domain Monarchs raises its
+  lock before opening a chain.
+- `learn` checks saved cases with the right backend and runs its preflight checks first.
+
+**Development**
+- The test suite runs in parallel (pytest-xdist, in the dev extras: about a minute instead of six and a half;
+  `-n 0` for one process). Tests no longer read this machine's `config.local.toml` or the EDOPro deck folder.
 
 ## 0.1.0 beta 2 (2026-10-23)
 
