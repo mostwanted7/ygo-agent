@@ -141,7 +141,8 @@ for extending support.
 .venv/bin/python -m pytest
 ```
 
-Tests make no real model calls unless explicitly enabled. Integration checks skip when their external tools are
+The tests run in parallel, one worker per CPU (pytest-xdist; `-n 0` runs them in one process). They make no real
+model calls unless explicitly enabled. Integration checks skip when their external tools are
 unavailable. For the implementation, read the [architecture](docs/architecture.md) and
 [decision protocol](docs/decision-protocol.md); for coaching, see the [coach guide](docs/coach.md).
 

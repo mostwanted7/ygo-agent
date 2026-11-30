@@ -58,6 +58,14 @@ def agent_config(games_dir: str) -> dict:
     return cfg
 
 
+def opponent_ydk(opponent: str) -> str:
+    """The random policy's deck list: a .ydk path, or a deck of the repo's decks/ by name (its deck.ydk). Not the
+    EDOPro deck folder: the owner edits those lists (bigger Extra Decks, say), which the room would reject."""
+    if os.path.isfile(opponent):
+        return opponent
+    return os.path.join(ROOT, "decks", opponent.lower(), "deck.ydk")
+
+
 def bridge_game(engine, seed: int, deck: str, opponent: str, work: str, db) -> dict:
     """Play one game WindBot(bridge, heuristic) vs a random policy through the arena; return what parity needs."""
     cfg = agent_config(os.path.join(work, "bridge"))
@@ -69,7 +77,7 @@ def bridge_game(engine, seed: int, deck: str, opponent: str, work: str, db) -> d
     install = WindBotInstall.find(engine.install.root, prefer_fork=True)
     if not install.is_fork:
         raise RuntimeError("the WindBot fork isn't built (./build.sh)")
-    opp_deck = load_ydk(os.path.join(engine.install.deck_dir, f"{opponent}.ydk"), engine.cards).deck
+    opp_deck = load_ydk(opponent_ydk(opponent), engine.cards).deck
 
     async def scenario():
         room = S.Room(engine, S.RoomConfig(duel=DuelConfig(rules="mr3"), max_matches=1, rematch=False, seed=seed,
@@ -340,7 +348,7 @@ def main(argv=None) -> int:
     ap.add_argument("--games", type=int, default=3)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--deck", default="saffira")
-    ap.add_argument("--opponent", default="Blackwing")
+    ap.add_argument("--opponent", default="Blackwing", help="a deck of decks/ by name, or a .ydk path")
     ap.add_argument("--work", default=None)
     ap.add_argument("-v", "--verbose", action="store_true", help="print every mismatched choice in full")
     args = ap.parse_args(argv)

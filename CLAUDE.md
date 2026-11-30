@@ -61,7 +61,9 @@ route below stays for the developer, and for what `learn` can't do (describe.py,
    deterministic, so a case that passes only sometimes needs a stronger playbook line (or, by the rule above, a
    rule). List every acceptable choice in `--expect`, or only `--reject` the blunder: a case shouldn't force one
    line where the board allows several (the order of a multi-card pick doesn't matter).
-   `.venv/bin/python -m pytest` checks that describe/validate/rules still handle every saved case (no model calls).
+   `.venv/bin/python -m pytest tests/test_fixtures.py` checks that describe/validate/rules still handle every saved
+   case (no model calls). The full `.venv/bin/python -m pytest` (in parallel, about a minute) is for code changes;
+   a deck-only change (playbook, tips) doesn't need it.
 4. Tell the user what changed in one or two lines. They'll see it in the next game.
 
 ## Decks without a coach (Blackwing)

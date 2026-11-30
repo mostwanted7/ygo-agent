@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 
 import pytest
 
@@ -33,6 +34,31 @@ def _no_user_decks(tmp_path_factory):
         os.environ.pop("XDG_DATA_HOME", None)
     else:
         os.environ["XDG_DATA_HOME"] = old
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_local_config():
+    """load_config() without local= reads the defaults only, not this machine's config.local.toml (as on CI): its
+    [decks.*] tables can point decks at the EDOPro copies of their lists (bigger Extra Decks, say), and its backends
+    and settings would change what the tests check. A test that wants a local file passes it (local=, --config)."""
+    from ygo_agent import config
+    old = config.load_config.__defaults__
+    config.load_config.__defaults__ = (None, None)  # (local, overrides)
+    yield
+    config.load_config.__defaults__ = old
+
+
+@pytest.fixture(scope="session")
+def deck_files(tmp_path_factory):
+    """{"Saffira": path, "Blackwing": path, "Geargia": path}: the repo's deck lists (decks/<name>/deck.ydk), copied
+    under their deck names. Not the EDOPro deck folder: the owner edits those lists (bigger Extra Decks, say), which
+    would break tests that expect EDOPro's legal sizes."""
+    folder = tmp_path_factory.mktemp("decks")
+    out = {}
+    for name in ("Saffira", "Blackwing", "Geargia"):
+        out[name] = str(folder / f"{name}.ydk")
+        shutil.copyfile(os.path.join(ROOT, "decks", name.lower(), "deck.ydk"), out[name])
+    return out
 
 
 @pytest.fixture(autouse=True, scope="session")

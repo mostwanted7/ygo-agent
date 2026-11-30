@@ -84,7 +84,8 @@ docs/          plan.md, decision-protocol.md, architecture.md, …
 - Stdlib first. Any dependency must be small and justified. Optional extras (`anthropic`, `openai` SDKs) are
   imported lazily and give a clear error message when missing. The target is Python ≥ 3.11; the machine runs
   3.14.
-- Tests live in `tests/`. Use a venv at `.venv` (`python3 -m venv .venv && .venv/bin/pip install pytest`).
+- Tests live in `tests/`. Use a venv at `.venv` (`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'`:
+  pytest and pytest-xdist, which runs the suite on one worker per CPU; `-n 0` runs it in one process).
   Unit tests must not need EDOPro, mono or an LLM. Integration tests use the real
   `~/Games/ProjectIgnis` install and skip cleanly without it.
 - **Never run git commit, push, or anything touching GitHub. The orchestrator commits.**

@@ -15,10 +15,11 @@ import { join } from "node:path";
 const [url, stepsFile, size = "1440x900"] = process.argv.slice(2);
 const steps = JSON.parse(readFileSync(stepsFile, "utf8"));
 const [width, height] = size.split("x").map(Number);
-const port = 9300 + Math.floor(Math.random() * 600);
 const profile = mkdtempSync(join(tmpdir(), "ygo-check-"));
 writeFileSync(join(profile, "user.js"), 'user_pref("remote.active-protocols", 1);\n');
-const firefox = spawn("firefox", ["--headless", "--no-remote", "--profile", profile, `--remote-debugging-port=${port}`,
+// Port 0: Firefox listens on a free port and prints it, so browsers started at once (parallel test workers) never
+// share a port, or one another's session.
+const firefox = spawn("firefox", ["--headless", "--no-remote", "--profile", profile, "--remote-debugging-port=0",
   "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
 let stderr = "";
 firefox.stderr.on("data", (d) => { stderr += d; });
@@ -27,8 +28,10 @@ const report = { steps: [], console: [], ok: true };
 
 let ws;
 for (let i = 0; i < 120 && !ws; i++) {
+  const bidi = /WebDriver BiDi listening on (ws:\/\/\S+)/.exec(stderr);
+  if (!bidi) { await sleep(250); continue; }
   try {
-    const w = new WebSocket(`ws://127.0.0.1:${port}/session`);
+    const w = new WebSocket(`${bidi[1]}/session`);
     await new Promise((res, rej) => { w.onopen = res; w.onerror = rej; });
     ws = w;
   } catch { await sleep(250); }

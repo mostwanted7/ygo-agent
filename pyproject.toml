@@ -12,7 +12,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "pytest-xdist"]
 
 [project.scripts]
 ygo-agent = "ygo_agent.cli:main"
@@ -28,6 +28,10 @@ include = ["ygo_agent*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# In parallel (pytest-xdist): one worker per logical CPU (PYTEST_XDIST_AUTO_NUM_WORKERS=N to change it, -n 0 for a
+# single process). loadgroup hands out one test at a time and keeps an xdist_group's tests on one worker (a module
+# fixture that plays games, say).
+addopts = "-n logical --dist loadgroup"
 markers = [
     "integration: needs the EDOPro install (~/Games/ProjectIgnis) or other local tools; skipped without them",
     "live: makes real model calls (claude CLI, API keys); skipped unless pytest --live or YGO_AGENT_LIVE=1",

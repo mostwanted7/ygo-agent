@@ -57,17 +57,14 @@ def test_small_labs():
 
 
 @pytest.mark.integration
-def test_goldfish_passes_and_the_stacked_hand_is_dealt(engine, agent_db, quiet):
+def test_goldfish_passes_and_the_stacked_hand_is_dealt(engine, agent_db, deck_files, quiet):
     from ygo_agent.arena.deck import load_ydk
     from ygo_agent.arena.duel import DuelConfig
     from ygo_agent.arena.policies import SimplePolicy
     from ygo_agent.arena.runner import run_duel
     from ygo_agent.arena.seats import PolicySeat
     from ygo_agent.core.constants import LOCATION_HAND
-    path = os.path.join(engine.install.deck_dir, "Blackwing.ydk")
-    if not os.path.isfile(path):
-        pytest.skip("no Blackwing.ydk")
-    deck = load_ydk(path, engine.cards).deck
+    deck = load_ydk(deck_files["Blackwing"], engine.cards).deck
     hand = list(dict.fromkeys(deck.main))[:5]
     seen = {}
 
@@ -102,12 +99,10 @@ def test_goldfish_passes_and_the_stacked_hand_is_dealt(engine, agent_db, quiet):
 
 
 @pytest.mark.integration
-def test_run_hand_with_the_heuristic_player(engine, agent_db, tmp_path, quiet):
+def test_run_hand_with_the_heuristic_player(engine, agent_db, deck_files, tmp_path, quiet):
     from ygo_agent.agent.profile import Profile
     from ygo_agent.config import backend, load_config
-    path = os.path.join(engine.install.deck_dir, "Blackwing.ydk")
-    if not os.path.isfile(path):
-        pytest.skip("no Blackwing.ydk")
+    path = deck_files["Blackwing"]
     cfg = load_config(local=None, overrides={"games_dir": str(tmp_path / "games"), "chat": "off"})
     profile = Profile("blackwing-lab", agent_db, cfg, ydk=path)
     d = dossier_mod.build(path, agent_db, engine.install.script_dirs, str(tmp_path / "train"), "Blackwing")

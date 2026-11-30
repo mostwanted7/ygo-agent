@@ -84,6 +84,9 @@ BOARD = ("({turn: document.querySelector('#turn-no').textContent, "
          "paused: !document.querySelector('#pausebar').classList.contains('hidden'), "
          "past: document.querySelector('#board').classList.contains('past'), errors: app.renderErrors || 0, "
          "state: app.board && [app.board.opp.lp, app.board.me.lp]})")
+LP_SETTLED = ("(() => { const lp = [...document.querySelectorAll('.plate .lp')].map(e => e.firstChild.nodeValue); "
+              "return !!app.board && app.lastUpto === app.game.msgs.length - 1 "  # the board drew the newest message
+              "&& lp.join() === [app.board.opp.lp, app.board.me.lp].join(); })()")
 CLICK_NEWEST = ("(() => { const cards = document.querySelectorAll('#stream .dc'); const c = cards[cards.length - 1]; "
                 "c.querySelector('.q').click(); return c.querySelector('.num').textContent; })()")
 CLICK_OLD = "(() => { const c = document.querySelectorAll('#stream .dc')[2]; c.querySelector('.q').click(); " \
@@ -252,13 +255,18 @@ def test_the_board_follows_a_live_native_game_to_the_end(panel, agent_cfg, agent
     from ygo_agent.web.bus import BUS
     gid = "live-native-place-game"
     stop = threading.Event()
-    t = threading.Thread(target=replay_live, args=(GAME, agent_cfg, agent_db, gid), kwargs={"delay": 0.3, "stop": stop},
-                         daemon=True)
+
+    def play_once_watched():
+        # The game takes ~11 s: under load (tests in parallel) Firefox can take longer than that to start, and the
+        # live part this test is about would be over. So it starts once the browser streams it.
+        for _ in range(1200):
+            if stop.is_set() or any(s.game_id == gid for s in list(BUS._subs)):
+                break
+            time.sleep(0.05)
+        replay_live(GAME, agent_cfg, agent_db, gid, delay=0.3, stop=stop)
+
+    t = threading.Thread(target=play_once_watched, daemon=True)
     t.start()
-    for _ in range(100):
-        if BUS.has(gid):
-            break
-        time.sleep(0.05)
     steps = [
         {"wait": "app.game && app.game.decs.length >= 14", "timeout": 60000},
         {"eval": CLICK_NEWEST},          # what froze the board: reading the newest card
@@ -271,7 +279,7 @@ def test_the_board_follows_a_live_native_game_to_the_end(panel, agent_cfg, agent
         {"sleep": 400},
         {"eval": BOARD},
         {"wait": "document.querySelector('#status-chip').textContent === 'ENDED'", "timeout": 90000},
-        {"sleep": 2500},  # the LP counters animate
+        {"wait": LP_SETTLED},  # the LP counters animate (slowly on a busy machine: the suite's parallel workers)
         {"eval": BOARD},
     ]
     try:
@@ -359,7 +367,7 @@ def test_native_only_message_shapes_render(panel, agent_cfg, agent_db, tmp_path)
         time.sleep(0.05)
     steps = [
         {"wait": "document.querySelector('#status-chip').textContent === 'ENDED'", "timeout": 90000},
-        {"sleep": 2500},
+        {"wait": LP_SETTLED},  # the LP counters animate
         {"eval": BOARD},
         {"eval": "(() => { const r = app.game.byKey.get('0:901'); return r && r.reply && [r.reply.choice, r.reply.sent]; })()"},
         {"eval": "(() => { let bad = 0; const t = timeline(app.game); for (let k = 0; k < t.length; k++) { "

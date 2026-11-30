@@ -59,10 +59,11 @@ async def drive(engine, seats, decks, seed, limit=10 ** 6, on_step=None):
 
 def test_slow_backend_runs_off_the_event_loop(make_seat, agent_cfg, agent_db, engine, quiet):
     heuristic = Policy(agent_db)
-    threads = set()
+    threads, asked = set(), []
 
     def slow(d):
         threads.add(threading.current_thread().name)
+        asked.append(d)
         time.sleep(0.3)
         return heuristic.choose(d)
     a = custom_seat(make_seat, agent_cfg, agent_db, engine, slow)
@@ -87,8 +88,12 @@ def test_slow_backend_runs_off_the_event_loop(make_seat, agent_cfg, agent_db, en
     assert a.stats["decisions"] >= 5 and a.stats["errors"] == 0 and a.stats["timeouts"] == 0
     assert threads and all(t.startswith("agent-") for t in threads)
     # The core and the inline heuristic seat legitimately hold the loop for up to ~0.1 s per step; a backend
-    # sleeping on the loop would show as a gap of at least its 0.3 s.
-    assert max(gaps) < 0.25, f"the event loop stalled for {max(gaps):.2f}s"
+    # sleeping on the loop would stall it for its 0.3 s at every call. So the time spent in stalls (gaps of 0.25 s
+    # or more), not the longest gap: on a busy machine (the suite's parallel workers) the scheduler can hold a step
+    # that long now and then.
+    stalled = sum(g for g in gaps if g >= 0.25)
+    assert stalled < 0.15 * len(asked), \
+        f"the event loop stalled for {stalled:.2f}s (longest {max(gaps):.2f}s) in {len(asked)} backend calls"
 
 
 def test_pace_sets_a_minimum_time_per_decision(make_seat, engine, quiet):
@@ -184,9 +189,10 @@ def test_seat_specs():
         cli._seat_spec("robot:x")
 
 
-def test_bots_command_with_agent_seats(engine, tmp_path, quiet):
+def test_bots_command_with_agent_seats(engine, deck_files, tmp_path, quiet):
     """Two in-process seats (an agent and a random policy) through the arena host, no network client at all."""
-    code = cli.main(["bots", "--seat0", "agent:saffira:heuristic", "--seat1", "ai:random", "--deck1", "Blackwing",
+    code = cli.main(["bots", "--seat0", "agent:saffira:heuristic", "--seat1", "ai:random",
+                     "--deck1", deck_files["Blackwing"],
                      "--games", "1", "--no-lan", "--games-dir", str(tmp_path / "games"), "--out",
                      str(tmp_path / "arena"), "--chat", "off", "--seed", "3", "--timeout", "300"])
     assert code == 0

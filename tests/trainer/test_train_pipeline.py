@@ -2,7 +2,6 @@
 so it needs the EDOPro install; no model is called."""
 
 import json
-import os
 
 import pytest
 
@@ -75,26 +74,23 @@ def policy(calls):
     return answer
 
 
-def make(cfg_dir, calls, budget=None, resume=False, rounds=2, games=1, cost=0.5, engine=None, db=None,
+def make(cfg_dir, calls, deck_files, budget=None, resume=False, rounds=2, games=1, cost=0.5, engine=None, db=None,
          interview="skip"):
     from ygo_agent.config import load_config
     cfg = load_config(local=None, overrides={"games_dir": str(cfg_dir / "games"), "chat": "off"})
     cfg["backends"]["fake"] = {"type": "scripted", "policy": policy(calls), "cost_per_call": cost}
-    o = Options(ydk=os.path.join(engine.install.deck_dir, "Geargia.ydk"), name="geartest", backend="fake",
-                player_backend="heuristic", opponents=["heuristic:saffira", "windbot:Dark Magician"], lab_hands=3,
+    # The repo's deck lists (tests/conftest.py deck_files): with decks/ emptied (decks_dir), "saffira" would be the
+    # EDOPro deck folder's copy, which the owner edits.
+    o = Options(ydk=deck_files["Geargia"], name="geartest", backend="fake", player_backend="heuristic",
+                opponents=[f"heuristic:{deck_files['Saffira']}", "windbot:Dark Magician"], lab_hands=3,
                 games=games, max_rounds=rounds, budget=budget, lab_parallel=2, parallel=1, test_repeat=1, echo="off")
     return Trainer(o, cfg, db=db, engine=engine, resume=resume, quiet=True, interview=interview, interactive=False)
 
 
-@pytest.fixture
-def geargia(engine):
-    if not os.path.isfile(os.path.join(engine.install.deck_dir, "Geargia.ydk")):
-        pytest.skip("no Geargia.ydk in the EDOPro deck folder")
-
-
-def test_dry_run_of_the_whole_pipeline(tmp_path, decks_dir, engine, agent_db, geargia, quiet):
+def test_dry_run_of_the_whole_pipeline(tmp_path, decks_dir, engine, agent_db, deck_files, quiet):
     calls = []
-    t = make(tmp_path, calls, engine=engine, db=agent_db, interview="ask")  # no terminal: questions written only
+    # no terminal: the interview's questions are written only
+    t = make(tmp_path, calls, deck_files, engine=engine, db=agent_db, interview="ask")
     assert t.run() == "done"
     deck = decks_dir / "geartest"
     train = deck / "train"
@@ -117,7 +113,7 @@ def test_dry_run_of_the_whole_pipeline(tmp_path, decks_dir, engine, agent_db, ge
     assert text.count("Tribute it** for a body") == 1  # the second game repeated it: deduplicated
     assert "invented ruling" not in text
     state = json.loads((train / "state.json").read_text())
-    assert state["pool"] == ["heuristic:saffira"]  # Dark Magician has Link monsters: dropped
+    assert state["pool"] == [f"heuristic:{deck_files['Saffira']}"]  # Dark Magician has Link monsters: dropped
     assert state["steps"]["study"]["result"]["card_checks"] == {"total": 2, "verified": 1}
     assert state["verification"]["L1"]["status"] == "verified"
     assert len(state["rejected_lessons"]) >= 2 and not state.get("tests_saved")
@@ -128,28 +124,28 @@ def test_dry_run_of_the_whole_pipeline(tmp_path, decks_dir, engine, agent_db, ge
     assert pb.problems(text) == []
 
 
-def test_budget_stop_and_resume(tmp_path, decks_dir, engine, agent_db, geargia, quiet):
+def test_budget_stop_and_resume(tmp_path, decks_dir, engine, agent_db, deck_files, quiet):
     calls = []
     # $0.5 per reviewer call and $3.2 to spend: the study (estimated $3) and the lab review ($2) fit, then a game
     # (estimated $3 before any has been played) would go over.
-    t = make(tmp_path, calls, budget=3.2, rounds=1, engine=engine, db=agent_db)
+    t = make(tmp_path, calls, deck_files, budget=3.2, rounds=1, engine=engine, db=agent_db)
     assert t.run() == "stopped: budget"
     state = json.loads((decks_dir / "geartest" / "train" / "state.json").read_text())
     assert "study" in state["steps"] and "r1.lab.review" in state["steps"]
     assert "r1.game.r1-g1" not in state["steps"] and state["status"] == "stopped: budget"
     assert "stopped: budget" in (decks_dir / "geartest" / "train" / "train-report.md").read_text()
     with pytest.raises(TrainerError):  # a finished or stopped run isn't restarted by accident
-        make(tmp_path, calls, budget=5, rounds=1, engine=engine, db=agent_db).run()
+        make(tmp_path, calls, deck_files, budget=5, rounds=1, engine=engine, db=agent_db).run()
     calls.clear()
-    t = make(tmp_path, calls, budget=10, rounds=1, resume=True, engine=engine, db=agent_db)
+    t = make(tmp_path, calls, deck_files, budget=10, rounds=1, resume=True, engine=engine, db=agent_db)
     assert t.run() == "done"
     assert calls == ["review"]  # only what was missing
     state = json.loads((decks_dir / "geartest" / "train" / "state.json").read_text())
     assert "r1.review.r1-g1" in state["steps"] and state["status"] == "done"
 
 
-def test_refuses_to_train_over_a_gold_deck(tmp_path, decks_dir, engine, agent_db, geargia, quiet):
+def test_refuses_to_train_over_a_gold_deck(tmp_path, decks_dir, engine, agent_db, deck_files, quiet):
     (decks_dir / "geartest").mkdir()
     (decks_dir / "geartest" / "playbook.md").write_text("gold")
     with pytest.raises(TrainerError):
-        make(tmp_path, [], engine=engine, db=agent_db).run()
+        make(tmp_path, [], deck_files, engine=engine, db=agent_db).run()

@@ -1,7 +1,6 @@
 """The dossier: counts, texts, archetypes, Levels/Ranks, scripts copied and their hints (no EDOPro needed)."""
 
 import json
-import os
 
 import pytest
 
@@ -113,10 +112,8 @@ def test_setcode_membership():
 
 
 @pytest.mark.integration
-def test_real_deck_dossier(tmp_path, agent_db, engine):
-    path = os.path.join(engine.install.deck_dir, "Blackwing.ydk")
-    if not os.path.isfile(path):
-        pytest.skip("no Blackwing.ydk")
+def test_real_deck_dossier(tmp_path, agent_db, engine, deck_files):
+    path = deck_files["Blackwing"]
     d = dossier.build(path, agent_db, engine.install.script_dirs, str(tmp_path), "Blackwing")
     assert not [m for m in d.missing_scripts if "not in the card database" in m]
     assert sum(c.count for c in d.cards if c.section == "main") >= 40

@@ -176,7 +176,16 @@ def test_the_library_lists_games_and_refuses_odd_names(played, db):
     assert lib.load(s["name"], db)[0]["type"] == "game_start"
 
 
-REAL = sorted(p for p in glob.glob(os.path.join(ROOT, "games", "*", "game.jsonl")) if "/latest/" not in p)
+def real_games(newest=8, oldest=2):
+    """The recorded games in games/ to load, sorted by folder name: the newest few and the oldest couple (the old log
+    formats), not all of them (the folder grows with every game). YGO_AGENT_ALL_GAMES=1 loads every one."""
+    found = sorted(p for p in glob.glob(os.path.join(ROOT, "games", "*", "game.jsonl")) if "/latest/" not in p)
+    if os.environ.get("YGO_AGENT_ALL_GAMES") == "1" or len(found) <= newest + oldest:
+        return found
+    return found[:oldest] + found[-newest:]
+
+
+REAL = real_games()
 
 
 @pytest.mark.skipif(not REAL, reason="no recorded games in games/")

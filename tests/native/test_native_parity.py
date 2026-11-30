@@ -5,7 +5,8 @@ import pytest
 
 import parity
 
-pytestmark = pytest.mark.integration
+# One xdist worker for the module (--dist loadgroup): the `results` games are played once, not once per worker.
+pytestmark = [pytest.mark.integration, pytest.mark.xdist_group("parity")]
 
 
 @pytest.fixture(scope="module")

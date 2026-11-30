@@ -22,23 +22,10 @@ def engine():
 
 
 @pytest.fixture(scope="session")
-def deck_files(tmp_path_factory):
-    """{"Saffira": path, "Blackwing": path}: the repo's deck lists (decks/<name>/deck.ydk), copied under their deck
-    names. Not the EDOPro deck folder: the owner edits those lists (bigger Extra Decks, say), which would break tests
-    that expect EDOPro's legal sizes."""
-    from ygo_agent import paths
-    folder = tmp_path_factory.mktemp("decks")
-    out = {}
-    for name in ("Saffira", "Blackwing"):
-        out[name] = str(folder / f"{name}.ydk")
-        shutil.copyfile(os.path.join(paths.DECKS, name.lower(), "deck.ydk"), out[name])
-    return out
-
-
-@pytest.fixture(scope="session")
 def decks(engine, deck_files):
+    """{"Saffira": Deck, "Blackwing": Deck}: the repo's deck lists (deck_files in tests/conftest.py)."""
     from ygo_agent.arena.deck import load_ydk
-    return {name: load_ydk(path, engine.cards).deck for name, path in deck_files.items()}
+    return {name: load_ydk(deck_files[name], engine.cards).deck for name in ("Saffira", "Blackwing")}
 
 
 @pytest.fixture(scope="session")
